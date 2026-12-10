@@ -4,10 +4,10 @@ from dataclasses import dataclass, field, replace
 
 CORE_UNIVERSE = {
     "SPX", "SPY", "QQQ", "IWM", "DIA", "SMH", "SOXX", "XLK", "XLF", "XLE", "GLD", "USO", "SLV", "MTUM",
-    "AAPL", "MSFT", "NVDA", "TSLA", "META", "AMZN", "GOOGL", "NFLX", "AVGO", "AMD", "PLTR", "COIN",
+    "AAPL", "MSFT", "NVDA", "TSLA", "META", "AMZN", "GOOGL", "NFLX", "DIS", "ANT", "AVGO", "AMD", "PLTR", "COIN",
     "HOOD", "MSTR",
     "MU", "TSM", "ARM", "QCOM", "MRVL", "INTC", "AMAT", "LRCX", "KLAC", "ASML", "SNDK", "SMCI",
-    "DELL", "VRT", "ANET", "NBIS", "AAOI", "CSCO", "HPE",
+    "DELL", "VRT", "ANET", "NBIS", "AAOI", "CSCO", "HPE", "SKHY",
     "NOW", "ORCL", "CRM", "ADBE", "SNOW", "DDOG", "NET", "CRWD", "PANW", "ZS", "OKTA", "TEAM",
     "MDB", "SHOP",
     "BE", "VST", "CEG", "NRG", "OKLO", "FSLR", "ENPH",
@@ -64,6 +64,7 @@ class Settings:
     cluster_min_contracts: int = 3
     cluster_max_strike_gap_pct: float = 0.025
     symbol_cooldown_seconds: int = 900
+    min_card_premium: float = 150_000
     daily_report_enabled: bool = True
     daily_report_hour: int = 16
     daily_report_minute: int = 5
@@ -125,7 +126,7 @@ def load_settings() -> Settings:
         ticker_cooldown_seconds=int(os.getenv("UOA_MEGA_ETF_TICKER_COOLDOWN_SECONDS", "900")),
         long_dte_min_premium=float(os.getenv("UOA_MEGA_ETF_LONG_DTE_MIN_PREMIUM", "3000000")),
     )
-    core = (csv_set(os.getenv("UOA_CORE_UNIVERSE", ",".join(sorted(CORE_UNIVERSE)))) or set(CORE_UNIVERSE)) | {"CSCO", "HPE", "SPX"}
+    core = (csv_set(os.getenv("UOA_CORE_UNIVERSE", ",".join(sorted(CORE_UNIVERSE)))) or set(CORE_UNIVERSE)) | {"CSCO", "HPE", "SPX", "SKHY"}
     etfs = {"IWM", "DIA", "SMH", "SOXX", "XLK", "XLF", "XLE", "GLD", "USO", "SLV", "MTUM"}
     return Settings(
         mode=os.getenv("SCANNER_MODE", "live").lower(),
@@ -142,6 +143,7 @@ def load_settings() -> Settings:
         cluster_min_contracts=int(os.getenv("UOA_CLUSTER_MIN_CONTRACTS", "3")),
         cluster_max_strike_gap_pct=float(os.getenv("UOA_CLUSTER_MAX_STRIKE_GAP_PCT", "0.025")),
         symbol_cooldown_seconds=int(os.getenv("UOA_SYMBOL_COOLDOWN_SECONDS", "900")),
+        min_card_premium=max(150_000, float(os.getenv("UOA_MIN_CARD_PREMIUM", "150000"))),
         daily_report_enabled=os.getenv("UOA_DAILY_REPORT_ENABLED", "true").lower() not in {"0", "false", "no"},
         daily_report_hour=int(os.getenv("UOA_DAILY_REPORT_HOUR", "16")),
         daily_report_minute=int(os.getenv("UOA_DAILY_REPORT_MINUTE", "5")),

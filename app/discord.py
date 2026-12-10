@@ -1,10 +1,22 @@
 import logging
 import time
 
-from .models import Alert, OptionSide
+from .models import Alert, OptionSide, format_strike
 from .pricing import spxw_price_context
 
 LOG = logging.getLogger(__name__)
+
+# Cap the ToS symbols listed for a multi-strike ticker alert so cards stay readable.
+MAX_TOS_SYMBOLS = 6
+
+
+def tos_symbols(alert: Alert) -> str:
+    """Copyable thinkorswim symbols for an alert, in Discord inline-code formatting."""
+    contracts = [item.contract for item in alert.grouped_contracts] if alert.alert_type == "ticker" and alert.grouped_contracts else [alert.snapshot.contract]
+    ordered = sorted(contracts, key=lambda c: c.strike)
+    shown = " ".join(f"`{c.thinkorswim_symbol}`" for c in ordered[:MAX_TOS_SYMBOLS])
+    extra = len(ordered) - MAX_TOS_SYMBOLS
+    return f"{shown} +{extra} more" if extra > 0 else shown
 
 
 class DiscordNotifier:
@@ -69,6 +81,7 @@ class DiscordNotifier:
             ]
         if alert.alert_type == "contract":
             fields.append({"name": "Estimated Activity", "value": f"${alert.estimated_premium:,.0f}", "inline": True})
+        fields.append({"name": "ToS Symbol", "value": tos_symbols(alert), "inline": False})
         if snap.contract.symbol == "SPX":
             fields.append({"name": "SPXW Price Context", "value": spxw_price_context(snap), "inline": False})
         return {
@@ -121,7 +134,8 @@ class DiscordNotifier:
             sections.append(
                 f"**{marker}{side_marker} {contract.symbol} {side} · {alert.severity.value}{whale_label}**\n"
                 f"{root_label}{detail}\n"
-                f"Vol {volume:,} / OI {oi:,} · {ratio_text} · {underlying_label} {spot}{price_line}"
+                f"Vol {volume:,} / OI {oi:,} · {ratio_text} · {underlying_label} {spot}{price_line}\n"
+                f"ToS {tos_symbols(alert)}"
             )
         return {
             "username": "Unusual Options Scanner",
@@ -134,6 +148,3 @@ class DiscordNotifier:
                            else "Market data alert only. Not a trade recommendation."},
             }],
         }
-
-def format_strike(value: float) -> str:
-    return str(int(value)) if value == int(value) else f"{value:g}"

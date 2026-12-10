@@ -1,7 +1,15 @@
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import Enum
 from typing import Optional
+
+# OSI option symbol: root (up to 6 chars, space-padded by Schwab), YYMMDD, C/P, strike x1000 in 8 digits.
+OSI_SYMBOL = re.compile(r"^([A-Z0-9.]{1,6})\s*\d{6}[CP]\d{8}$")
+
+
+def format_strike(value: float) -> str:
+    return str(int(value)) if value == int(value) else f"{value:g}"
 
 
 class OptionSide(str, Enum):
@@ -32,6 +40,14 @@ class OptionContract:
         if root not in {"SPX", "SPXW"}:
             root = self.symbol
         return f"{root} {strike}{'C' if self.side == OptionSide.CALL else 'P'}"
+
+    @property
+    def thinkorswim_symbol(self) -> str:
+        """thinkorswim option symbol, e.g. .NVDA260911C195 or .SPXW260911P5800."""
+        match = OSI_SYMBOL.match(self.option_symbol or "")
+        root = match.group(1) if match else self.symbol
+        side = "C" if self.side == OptionSide.CALL else "P"
+        return f".{root}{self.expiration:%y%m%d}{side}{format_strike(self.strike)}"
 
 
 @dataclass

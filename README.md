@@ -2,6 +2,9 @@
 
 Separate Railway-ready repo for a read-only Schwab unusual options activity scanner.
 
+For local Python setup, a bounded mock run, and validation commands, see
+[Local setup on macOS](docs/LOCAL_SETUP.md).
+
 Production command:
 
 ```bash

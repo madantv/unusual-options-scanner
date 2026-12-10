@@ -15,12 +15,17 @@ import requests
 from .config import Settings
 from .models import OptionContract, OptionSide, OptionSnapshot
 from .oauth import callback_code
+from .rate_limit import RequestPacer, retry_after_seconds
 
 LOG = logging.getLogger(__name__)
 AUTH_URL = "https://api.schwabapi.com/v1/oauth/authorize"
 TOKEN_URL = "https://api.schwabapi.com/v1/oauth/token"
 BASE_URL = "https://api.schwabapi.com/marketdata/v1"
 REDIRECT_URI = os.getenv("SCHWAB_REDIRECT_URI", "https://127.0.0.1")
+# Schwab market data allows about 120 requests per minute; 0.5s spacing stays at that ceiling.
+MIN_REQUEST_INTERVAL = float(os.getenv("SCHWAB_MIN_REQUEST_INTERVAL", "0.5") or 0.5)
+MAX_RATE_LIMIT_RETRIES = 3
+QUOTE_BATCH_SIZE = 200
 
 
 class SchwabClient:
@@ -34,6 +39,7 @@ class SchwabClient:
         self.seed_access_token = os.getenv("SCHWAB_ACCESS_TOKEN", "")
         self.auth_callback_url = os.getenv("SCHWAB_AUTH_CALLBACK_URL", "")
         self._thread_token_lock = threading.RLock()
+        self.pacer = RequestPacer(MIN_REQUEST_INTERVAL)
         os.makedirs(settings.data_dir, exist_ok=True)
         self.token_file = os.path.join(settings.data_dir, "schwab_tokens.json")
         if self.auth_callback_url and not os.path.exists(self.token_file):
@@ -43,17 +49,21 @@ class SchwabClient:
                 LOG.warning("Temporary Schwab callback variable failed: %s", exc)
 
     def option_snapshots(self, symbols: list[str]) -> list[OptionSnapshot]:
+        prices = self.quote_prices([symbol for symbol in symbols if symbol != "SPX"])
         out: list[OptionSnapshot] = []
         for symbol in symbols:
             try:
-                out.extend(self.option_snapshots_for_symbol(symbol))
+                out.extend(self.option_snapshots_for_symbol(symbol, prices.get(symbol)))
             except Exception as exc:
                 LOG.warning("Schwab chain failed for %s: %s", symbol, exc)
         return out
 
-    def option_snapshots_for_symbol(self, symbol: str) -> list[OptionSnapshot]:
+    def option_snapshots_for_symbol(self, symbol: str, underlying: float | None = None) -> list[OptionSnapshot]:
         api_symbol = "$SPX" if symbol == "SPX" else symbol
-        underlying = None if symbol == "SPX" else self.quote_price(api_symbol)
+        if symbol == "SPX":
+            underlying = None
+        elif underlying is None:
+            underlying = self.quote_price(api_symbol)
         if symbol != "SPX" and not underlying:
             return []
         now = datetime.now(ZoneInfo(self.settings.timezone))
@@ -80,12 +90,29 @@ class SchwabClient:
         return self._filter_near_spot(snaps, chain_underlying)
 
     def quote_price(self, symbol: str) -> float | None:
-        data = self.get("/quotes", {"symbols": symbol})
-        quote = data.get(symbol, {}).get("quote", {})
-        return num(quote.get("lastPrice") or quote.get("mark") or quote.get("closePrice"))
+        return quote_last_price(self.get("/quotes", {"symbols": symbol}), symbol)
+
+    def quote_prices(self, symbols: list[str]) -> dict[str, float]:
+        """One /quotes request per batch instead of one per symbol; failed batches fall back per symbol."""
+        prices: dict[str, float] = {}
+        for start in range(0, len(symbols), QUOTE_BATCH_SIZE):
+            batch = symbols[start:start + QUOTE_BATCH_SIZE]
+            try:
+                data = self.get("/quotes", {"symbols": ",".join(batch)})
+            except Exception as exc:
+                LOG.warning("Schwab batch quote failed for %d symbols: %s", len(batch), exc)
+                continue
+            for symbol in batch:
+                price = quote_last_price(data, symbol)
+                if price:
+                    prices[symbol] = price
+        return prices
 
     def get(self, endpoint: str, params: dict | None = None) -> dict:
-        for attempt in range(2):
+        refreshed = False
+        rate_limit_retries = 0
+        while True:
+            self.pacer.wait()
             access_token = self.access_token()
             resp = requests.get(
                 f"{BASE_URL}{endpoint}",
@@ -93,12 +120,18 @@ class SchwabClient:
                 params=params or {},
                 timeout=15,
             )
-            if resp.status_code == 401 and attempt == 0:
+            if resp.status_code == 401 and not refreshed:
+                refreshed = True
                 self.refresh_after_unauthorized(access_token)
+                continue
+            if resp.status_code == 429 and rate_limit_retries < MAX_RATE_LIMIT_RETRIES:
+                rate_limit_retries += 1
+                delay = retry_after_seconds(resp.headers.get("Retry-After"), rate_limit_retries)
+                LOG.info("Schwab rate limited %s; retry %d in %.1fs", endpoint, rate_limit_retries, delay)
+                time.sleep(delay)
                 continue
             resp.raise_for_status()
             return resp.json()
-        return {}
 
     def headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.access_token()}", "Accept": "application/json"}
@@ -264,6 +297,11 @@ class SchwabClient:
             if lower <= snap.contract.strike <= upper or exceptional or whale_flow or long_dated_whale:
                 kept.append(snap)
         return kept
+
+
+def quote_last_price(data: dict, symbol: str) -> float | None:
+    quote = data.get(symbol, {}).get("quote", {})
+    return num(quote.get("lastPrice") or quote.get("mark") or quote.get("closePrice"))
 
 
 def expired(tokens: dict) -> bool:

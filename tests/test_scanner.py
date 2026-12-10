@@ -29,7 +29,7 @@ class ScannerUnitTests(unittest.TestCase):
     def test_new_symbols_survive_existing_universe_override(self):
         with patch.dict(os.environ, {"UOA_CORE_UNIVERSE": "SPY,AMD", "UOA_IN_PLAY": "NVDA"}):
             settings = load_settings()
-        self.assertEqual(set(settings.active_universe), {"SPY", "AMD", "NVDA", "CSCO", "HPE", "SPX"})
+        self.assertEqual(set(settings.active_universe), {"SPY", "AMD", "NVDA", "CSCO", "HPE", "SPX", "SKHY"})
         self.assertEqual(settings.thresholds_for("SPX"), settings.thresholds_for("SPY"))
 
     def test_spx_chain_includes_weekly_but_excludes_standard_index_contracts(self):

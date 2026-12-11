@@ -69,8 +69,12 @@ The side is an estimate and must be labelled as one.
 ### R3 (P0): Long-dated whales need unusualness
 
 - R3.1 A long-dated whale must also have vol/OI ≥ `UOA_LONG_DTE_WHALE_MIN_VOL_OI` (default 1.0).
+  Zero open interest counts as unusual. Big flow that fails the floor is scored by the regular
+  rules instead. *(Done.)*
 - R3.2 At most `UOA_MAX_WHALES_PER_CYCLE` (default 3) whale cards per cycle, highest premium first.
-- R3.3 Whales still honour the contract cooldown (they currently skip it).
+  Whales over the cap aren't marked sent, so they can return in a later cycle. *(Done.)*
+- R3.3 Whales honour the contract cooldown. *(Already true: `AlertDeduper.should_send_contract`.
+  Whales do skip the ticker cooldown, on purpose, so different contracts on one ticker can all alert.)*
 
 Evidence: 79 of 97 long-dated contracts at $5M+ on 2026-12-10 had vol/OI ≥ 1.
 

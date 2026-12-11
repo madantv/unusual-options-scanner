@@ -62,6 +62,7 @@ SCHWAB_CLIENT_SECRET=
 SCHWAB_REFRESH_TOKEN=
 DISCORD_UNUSUAL_OPTIONS_WEBHOOK=
 DISCORD_0DTE_WEBHOOK=        # optional: 0DTE alerts go here instead
+DISCORD_WHALES_WEBHOOK=      # optional: long-dated whale alerts go here instead
 SCANNER_MODE=live
 SCANNER_TIMEZONE=America/New_York
 DATA_DIR=/app/data

@@ -19,17 +19,24 @@ LOG = logging.getLogger(__name__)
 ALERTS_PER_CARD = 3
 
 
-def route_by_dte(alerts, main: DiscordNotifier, zero_dte: DiscordNotifier | None):
-    """Split alerts into (notifier, alerts) routes: 0DTE to its own channel when configured."""
-    if zero_dte is None:
-        routes = [(main, list(alerts))]
-    else:
-        routes = [
-            (main, [a for a in alerts if a.snapshot.contract.dte != 0]),
-            (zero_dte, [a for a in alerts if a.snapshot.contract.dte == 0]),
-        ]
-    return [(notifier, routed) for notifier, routed in routes if routed]
+def alert_route(alert) -> str:
+    """Channel an alert belongs in: long-dated whales, then 0DTE, then everything else."""
+    if alert.long_dated_whale:
+        return "whales"
+    if alert.snapshot.contract.dte == 0:
+        return "0dte"
+    return "main"
 
+
+def route_alerts(alerts, notifiers: dict[str, DiscordNotifier]):
+    """Group alerts into (route, notifier, alerts). Routes without a configured notifier fall back to main."""
+    grouped: dict[str, list] = {}
+    for alert in alerts:
+        route = alert_route(alert)
+        if route not in notifiers:
+            route = "main"
+        grouped.setdefault(route, []).append(alert)
+    return [(route, notifiers[route], routed) for route, routed in grouped.items()]
 
 class Scanner:
     def __init__(self, settings: Settings):
@@ -43,7 +50,11 @@ class Scanner:
             self.data = SchwabClient(settings)
             start_auth_server(self.data)
         self.discord = DiscordNotifier(settings.discord_webhook)
-        self.zero_dte_discord = DiscordNotifier(settings.discord_0dte_webhook) if settings.discord_0dte_webhook else None
+        self.notifiers = {"main": self.discord}
+        if settings.discord_0dte_webhook:
+            self.notifiers["0dte"] = DiscordNotifier(settings.discord_0dte_webhook)
+        if settings.discord_whales_webhook:
+            self.notifiers["whales"] = DiscordNotifier(settings.discord_whales_webhook)
         self.rolling = RollingState(os.path.join(settings.data_dir, "option_volume_baseline.json"))
         self.deduper = AlertDeduper(os.path.join(settings.data_dir, "alert_state.json"))
         self.daily_report = DailyOptionsReport(
@@ -110,12 +121,11 @@ class Scanner:
                 ticker_cooldown(alert, self.settings),
             )
         ]
-        selected = select_alerts(eligible)
+        selected = select_alerts(eligible, self.settings.max_whales_per_cycle)
         eligible_directions = {ticker_dedupe_key(alert) for alert in eligible if not alert.long_dated_whale}
         selected_directions = {ticker_dedupe_key(alert) for alert in selected if not alert.long_dated_whale}
         sent_at = datetime.now(ZoneInfo(self.settings.timezone))
-        for notifier, routed in route_by_dte(selected, self.discord, self.zero_dte_discord):
-            route = "0dte" if notifier is self.zero_dte_discord else "main"
+        for route, notifier, routed in route_alerts(selected, self.notifiers):
             for offset in range(0, len(routed), ALERTS_PER_CARD):
                 group = routed[offset:offset + ALERTS_PER_CARD]
                 if notifier.send_group(group):
@@ -172,12 +182,14 @@ def strongest_distinct_tickers(alerts):
     return selected
 
 
-def select_alerts(alerts):
+def select_alerts(alerts, max_whales: int | None = None):
+    """Whales first (largest premium, capped at `max_whales`), then the strongest regular alert per direction.
+    Whales over the cap are skipped this cycle; they are not marked sent, so they can return later."""
     whales = sorted(
         (alert for alert in alerts if alert.long_dated_whale),
         key=lambda alert: (alert.estimated_premium, alert_rank(alert)),
         reverse=True,
-    )
+    )[:max_whales]
     selected = list(whales)
     whale_symbols = {alert.snapshot.contract.symbol for alert in whales}
     regular = [alert for alert in alerts if not alert.long_dated_whale and alert.snapshot.contract.symbol not in whale_symbols]

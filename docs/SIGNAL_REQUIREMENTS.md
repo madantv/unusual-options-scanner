@@ -76,8 +76,8 @@ The side is an estimate and must be labelled as one.
   rules instead. *(Done.)*
 - R3.2 At most `UOA_MAX_WHALES_PER_CYCLE` (default 3) whale cards per cycle, highest premium first.
   Whales over the cap aren't marked sent, so they can return in a later cycle. *(Done.)*
-- R3.3 Whales honour the contract cooldown. *(Already true: `AlertDeduper.should_send_contract`.
-  Whales do skip the ticker cooldown, on purpose, so different contracts on one ticker can all alert.)*
+- R3.3 Whales follow the once-per-day contract rule (R13). They skip the ticker cooldown, on
+  purpose, so different contracts on one ticker can all alert.
 
 Evidence: 79 of 97 long-dated contracts at $5M+ on 2026-12-10 had vol/OI ≥ 1.
 
@@ -128,7 +128,8 @@ with a clear error.)*
   - A group with both bought and sold legs (R2) is a spread or butterfly: its members are sent as
     single contracts. Long-dated whales never join a cluster.
   - The card floor applies to the cluster's combined premium; the cluster is gated by the ticker
-    cooldown, and sending it marks every member as sent.
+    cooldown and needs at least one member not yet posted that day (R13). Sending it marks every
+    member as sent.
   - Cards say "multi-strike cluster (est.)", since a snapshot can't see true exchange sweeps.
   - The alert log records `cluster_size` and `cluster_strikes`. Scorecard P&L for a cluster is the
     lead (largest-premium) contract's only.
@@ -236,6 +237,24 @@ Can't be real-time, but it is the strongest after-the-fact confirmation availabl
 - Needs 10 complete days (uses up to 20), both sides at 2,000+ contracts today, and starts at 10:00 ET.
 - One card per ticker and direction (put-heavy / call-heavy) per day, saved across restarts; posts
   to the main channel. Settings: `UOA_PUT_CALL_ENABLED`, `UOA_PUT_CALL_MIN_Z`, `UOA_PUT_CALL_MIN_VOLUME`.
+
+### R13: Channel layout and no duplicate posts
+
+- R13.1 Each alert goes to exactly one channel, first match wins: whales, 0DTE, earnings before
+  expiry (R10 tag), index/ETF flow, then the main feed (`app/channels.py`).
+- R13.2 Ticker cards and reports have fixed channels: put/call shifts to sentiment; the flow
+  report, scorecard and PDF to daily recap; the open interest check to follow-ups.
+- R13.3 A channel without a webhook falls back to the main feed. Scanner status (startup, scan
+  errors once an hour per error type, recovery) is skipped instead, and a failed scan no longer
+  stops the scanner.
+- R13.4 A contract is posted once per trading day, whatever channel it went to, even if its
+  volume, premium tier or severity grows. This replaces the 5-minute contract cooldown
+  (`UOA_CONTRACT_COOLDOWN_SECONDS`, removed). A cluster needs a strike not yet posted that day.
+
+Evidence: on 2026-12-11, 73 contracts were posted more than once (151 repeat posts of 426),
+e.g. the SPY 710C 0DTE nine times.
+
+*(Done.)*
 
 ## 4. Settings summary
 

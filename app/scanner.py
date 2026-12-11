@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from .aggregation import cluster_alerts
 from .catalysts import EarningsCalendar, catalyst_tag
+from .channels import FOLLOWUPS, RECAP, SENTIMENT, STATUS, build_notifiers, route_alerts
 from .config import Settings
 from .daily_report import DailyOptionsReport
 from .discord import DiscordNotifier
@@ -20,6 +21,7 @@ from .peak_prices import PeakFiller
 from .performance_report import ScorecardSchedule, payload as scorecard_payload, signals_for_day
 from .put_call import ShiftAlerts, payload as put_call_payload, put_call_shift
 from .rules import evaluate_contract
+from .status import StatusReporter
 from .state import AlertDeduper, RollingState, severity_rank
 from .volume_baseline import VolumeBaseline, baseline_key
 
@@ -27,25 +29,6 @@ LOG = logging.getLogger(__name__)
 
 ALERTS_PER_CARD = 3
 
-
-def alert_route(alert) -> str:
-    """Channel an alert belongs in: long-dated whales, then 0DTE, then everything else."""
-    if alert.long_dated_whale:
-        return "whales"
-    if alert.snapshot.contract.dte == 0:
-        return "0dte"
-    return "main"
-
-
-def route_alerts(alerts, notifiers: dict[str, DiscordNotifier]):
-    """Group alerts into (route, notifier, alerts). Routes without a configured notifier fall back to main."""
-    grouped: dict[str, list] = {}
-    for alert in alerts:
-        route = alert_route(alert)
-        if route not in notifiers:
-            route = "main"
-        grouped.setdefault(route, []).append(alert)
-    return [(route, notifiers[route], routed) for route, routed in grouped.items()]
 
 class Scanner:
     def __init__(self, settings: Settings):
@@ -58,12 +41,9 @@ class Scanner:
 
             self.data = SchwabClient(settings)
             start_auth_server(self.data)
-        self.discord = DiscordNotifier(settings.discord_webhook)
-        self.notifiers = {"main": self.discord}
-        if settings.discord_0dte_webhook:
-            self.notifiers["0dte"] = DiscordNotifier(settings.discord_0dte_webhook)
-        if settings.discord_whales_webhook:
-            self.notifiers["whales"] = DiscordNotifier(settings.discord_whales_webhook)
+        self.notifiers = build_notifiers(settings.discord_webhook, settings.route_webhooks)
+        self.discord = self.notifiers["main"]
+        self.status = StatusReporter(self.notifiers.get(STATUS))
         self.rolling = RollingState(os.path.join(settings.data_dir, "option_volume_baseline.json"))
         self.deduper = AlertDeduper(os.path.join(settings.data_dir, "alert_state.json"))
         self.daily_report = DailyOptionsReport(
@@ -91,14 +71,20 @@ class Scanner:
             clock_time(settings.oi_check_hour, settings.oi_check_minute),
         )
 
+    def notifier(self, route: str) -> DiscordNotifier:
+        """The channel for a route, or the main channel when that route has no webhook."""
+        return self.notifiers.get(route, self.discord)
+
     def run(self) -> None:
         LOG.info("scanner started mode=%s universe=%s", self.settings.mode, ",".join(self.settings.active_universe))
+        self.status.started(self.settings.mode, len(self.settings.active_universe), list(self.notifiers),
+                            datetime.now(ZoneInfo(self.settings.timezone)))
         cycle = 0
         while True:
             cycle += 1
             now = datetime.now(ZoneInfo(self.settings.timezone))
             if self.settings.mode != "mock" and self.settings.daily_report_enabled and self.daily_report.is_due(now):
-                if self.discord.send_payload(self.daily_report.payload(now), "daily options flow report"):
+                if self.notifier(RECAP).send_payload(self.daily_report.payload(now), "daily options flow report"):
                     self.daily_report.mark_sent(now)
             if self.earnings is not None and self.earnings.is_stale(now.date()):
                 self.refresh_earnings(now)
@@ -112,11 +98,22 @@ class Scanner:
                 LOG.info("market closed; sleeping")
                 time.sleep(min(self.settings.poll_seconds, 300))
                 continue
-            self.run_once()
+            self.scan_and_report()
             if self.settings.mode == "mock" and self.settings.mock_cycles and cycle >= self.settings.mock_cycles:
                 LOG.info("mock cycle limit reached")
                 return
             time.sleep(1 if self.settings.mode == "mock" else self.settings.poll_seconds)
+
+    def scan_and_report(self) -> None:
+        """One scan; a failure is logged and posted to #scanner-status, and the loop carries on."""
+        now = datetime.now(ZoneInfo(self.settings.timezone))
+        try:
+            self.run_once()
+        except Exception as exc:
+            LOG.exception("scan failed")
+            self.status.scan_failed(exc, now)
+            return
+        self.status.scan_ok(now)
 
     def run_once(self) -> None:
         candidates, qualified = [], []
@@ -146,13 +143,12 @@ class Scanner:
         card_floor = max(150_000, self.settings.min_card_premium)
         # A cluster is judged on its combined premium and gated only by the ticker cooldown below,
         # so members already sent on their own don't shrink it.
-        candidates.extend(alert for alert in clustered if alert.estimated_premium > card_floor)
-        for alert in singles:
-            if alert.estimated_premium <= card_floor:
-                continue
-            cooldown = self.settings.thresholds_for(alert.snapshot.contract.symbol).contract_cooldown_seconds
-            if self.deduper.should_send_contract(alert, cooldown):
-                candidates.append(alert)
+        # Each contract is posted once per day, in one channel. A cluster needs at least one strike
+        # that hasn't been posted today, so the same cluster isn't re-posted as it keeps trading.
+        candidates.extend(alert for alert in clustered if alert.estimated_premium > card_floor
+                          and any(self.deduper.should_send_contract(member) for member in alert.members))
+        candidates.extend(alert for alert in singles if alert.estimated_premium > card_floor
+                          and self.deduper.should_send_contract(alert))
         now_ts = time.time()
         eligible = [
             alert for alert in candidates
@@ -166,7 +162,7 @@ class Scanner:
         eligible_directions = {ticker_dedupe_key(alert) for alert in eligible if not alert.long_dated_whale}
         selected_directions = {ticker_dedupe_key(alert) for alert in selected if not alert.long_dated_whale}
         sent_at = datetime.now(ZoneInfo(self.settings.timezone))
-        for route, notifier, routed in route_alerts(selected, self.notifiers):
+        for route, notifier, routed in route_alerts(selected, self.notifiers, self.settings.index_flow_symbols):
             for offset in range(0, len(routed), ALERTS_PER_CARD):
                 group = routed[offset:offset + ALERTS_PER_CARD]
                 if notifier.send_group(group):
@@ -215,7 +211,7 @@ class Scanner:
                 continue
             if not self.put_call_alerts.is_new(shift, today):
                 continue
-            if self.discord.send_payload(put_call_payload(shift, now), f"put/call shift: {symbol}"):
+            if self.notifier(SENTIMENT).send_payload(put_call_payload(shift, now), f"put/call shift: {symbol}"):
                 try:
                     self.put_call_alerts.mark(shift, today)
                 except OSError as exc:
@@ -248,7 +244,7 @@ class Scanner:
             if not signals_for_day(records, now.date()):
                 self.scorecard.mark_sent(now)
                 return
-            if self.discord.send_payload(scorecard_payload(records, now.date()), "signal scorecard"):
+            if self.notifier(RECAP).send_payload(scorecard_payload(records, now.date()), "signal scorecard"):
                 self.scorecard.mark_sent(now)
                 self.send_pdf_report(records, now)
         except Exception as exc:
@@ -291,7 +287,7 @@ class Scanner:
         try:
             path = write_report(records, now.date(), report_path(self.settings.data_dir, now.date()))
             LOG.info("daily PDF report written: %s", path)
-            self.discord.send_file(path, f"📄 Full daily report for {now:%b %d, %Y}", "daily PDF report")
+            self.notifier(RECAP).send_file(path, f"📄 Full daily report for {now:%b %d, %Y}", "daily PDF report")
         except Exception as exc:
             LOG.warning("daily PDF report failed: %s", exc)
 
@@ -302,7 +298,7 @@ class Scanner:
         try:
             if self.pending_oi_card is None:
                 self.pending_oi_card = oi_payload(self.open_interest.run(now))
-            if self.pending_oi_card is None or self.discord.send_payload(self.pending_oi_card, "open interest check"):
+            if self.pending_oi_card is None or self.notifier(FOLLOWUPS).send_payload(self.pending_oi_card, "open interest check"):
                 self.pending_oi_card = None
                 self.oi_schedule.mark_sent(now)
         except Exception as exc:

@@ -21,6 +21,23 @@ CORE_UNIVERSE = {
 
 MEGA_ETFS = {"SPX", "SPY", "QQQ"}
 INDEX_ETFS = {"IWM", "DIA", "SMH", "SOXX", "XLK", "XLF", "XLE", "GLD", "USO", "SLV", "MTUM"}
+# Tickers whose alerts go to #index-flow: indexes, broad and sector ETFs, and leveraged index ETFs.
+# Routing only; thresholds still follow ticker_group. Override with UOA_INDEX_FLOW_SYMBOLS.
+INDEX_FLOW_SYMBOLS = MEGA_ETFS | INDEX_ETFS | {
+    "NDX", "XSP", "VIX", "XLI", "XLP", "XLU", "XLV", "XLY", "XHB", "TLT", "IEF", "EEM", "EWZ", "FXI",
+    "KWEB", "GDX", "GDXJ", "TQQQ", "SQQQ", "SOXL", "UVXY", "ARKK", "JETS", "UNG"}
+# Route name -> environment variable holding that Discord channel's webhook. Routes without a
+# webhook fall back to the main channel (DISCORD_UNUSUAL_OPTIONS_WEBHOOK).
+ROUTE_WEBHOOK_ENV = {
+    "0dte": "DISCORD_0DTE_WEBHOOK",
+    "whales": "DISCORD_WHALES_WEBHOOK",
+    "index": "DISCORD_INDEX_FLOW_WEBHOOK",
+    "earnings": "DISCORD_EARNINGS_FLOW_WEBHOOK",
+    "sentiment": "DISCORD_SENTIMENT_WEBHOOK",
+    "recap": "DISCORD_DAILY_RECAP_WEBHOOK",
+    "followups": "DISCORD_FOLLOWUPS_WEBHOOK",
+    "status": "DISCORD_SCANNER_STATUS_WEBHOOK",
+}
 
 
 def ticker_group(symbol: str) -> str:
@@ -56,7 +73,6 @@ class Thresholds:
     min_5m_volume_increase: int = 600
     min_5m_volume_increase_0dte: int = 350
     min_score: int = 3
-    contract_cooldown_seconds: int = 300
     ticker_cooldown_seconds: int = 600
     long_dte_min_volume: int = 250
     long_dte_min_vol_oi: float = 2.0
@@ -101,8 +117,8 @@ class Settings:
     mock_cycles: int = 0
     data_dir: str = "data"
     discord_webhook: str = ""
-    discord_0dte_webhook: str = ""
-    discord_whales_webhook: str = ""
+    route_webhooks: dict = field(default_factory=dict)  # route -> webhook URL, from ROUTE_WEBHOOK_ENV
+    index_flow_symbols: frozenset = frozenset(INDEX_FLOW_SYMBOLS)
     log_level: str = "INFO"
     core_universe: set[str] = field(default_factory=lambda: set(CORE_UNIVERSE))
     in_play: set[str] = field(default_factory=set)
@@ -155,7 +171,6 @@ def load_settings() -> Settings:
         min_5m_volume_increase=int(os.getenv("UOA_MIN_5M_VOLUME_INCREASE", "600")),
         min_5m_volume_increase_0dte=int(os.getenv("UOA_MIN_5M_VOLUME_INCREASE_0DTE", "350")),
         min_score=int(os.getenv("UOA_MIN_SCORE", "3")),
-        contract_cooldown_seconds=int(os.getenv("UOA_CONTRACT_COOLDOWN_SECONDS", "300")),
         ticker_cooldown_seconds=int(os.getenv("UOA_TICKER_COOLDOWN_SECONDS", "600")),
         long_dte_min_volume=int(os.getenv("UOA_LONG_DTE_MIN_VOLUME", "250")),
         long_dte_min_vol_oi=float(os.getenv("UOA_LONG_DTE_MIN_VOL_OI", "2.0")),
@@ -200,8 +215,9 @@ def load_settings() -> Settings:
         mock_cycles=int(os.getenv("UOA_MOCK_CYCLES", "0")),
         data_dir=os.getenv("DATA_DIR", "data"),
         discord_webhook=os.getenv("DISCORD_UNUSUAL_OPTIONS_WEBHOOK", ""),
-        discord_0dte_webhook=os.getenv("DISCORD_0DTE_WEBHOOK", "").strip(),
-        discord_whales_webhook=os.getenv("DISCORD_WHALES_WEBHOOK", "").strip(),
+        route_webhooks={route: os.getenv(env, "").strip() for route, env in ROUTE_WEBHOOK_ENV.items()
+                        if os.getenv(env, "").strip()},
+        index_flow_symbols=frozenset(csv_set(os.getenv("UOA_INDEX_FLOW_SYMBOLS", "")) or INDEX_FLOW_SYMBOLS),
         log_level=os.getenv("LOG_LEVEL", "INFO"),
         core_universe=core,
         in_play=csv_set(os.getenv("UOA_IN_PLAY", "")),

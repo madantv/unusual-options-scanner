@@ -240,14 +240,18 @@ class ScannerUnitTests(unittest.TestCase):
         self.assertIsNotNone(alert)
         self.assertGreaterEqual(alert.snapshot.vol_oi, 7)
 
-    def test_cooldown_deduplication(self):
+    def test_contract_is_posted_once_per_day(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = AlertDeduper(os.path.join(tmp, "state.json"))
             first = evaluate_contract(snap(volume=2100), 900, Thresholds(min_score=2))
-            self.assertTrue(d.should_send_contract(first, 300))
+            self.assertTrue(d.should_send_contract(first))
             d.mark_contract(first)
-            duplicate = evaluate_contract(snap(volume=2300), 150, Thresholds(min_score=2))
-            self.assertFalse(d.should_send_contract(duplicate, 300))
+            # Much more volume and a higher severity later the same day are still the same contract.
+            bigger = evaluate_contract(snap(volume=10000, oi=500, mark=3,
+                                            ts=datetime(2026, 9, 11, 15, 0, tzinfo=ZoneInfo("America/New_York"))),
+                                       8000, Thresholds())
+            self.assertFalse(d.should_send_contract(bigger))
+            self.assertFalse(AlertDeduper(os.path.join(tmp, "state.json")).should_send_contract(bigger))  # restart
 
     def test_severity_escalation(self):
         alert = evaluate_contract(snap(volume=10000, oi=500, mark=3), 8000, Thresholds())
@@ -391,7 +395,7 @@ class ScannerUnitTests(unittest.TestCase):
         self.assertEqual(settings.thresholds.long_dte_whale_min_vol_oi, 1.5)
         self.assertEqual(settings.max_whales_per_cycle, 2)
 
-    def test_long_dated_whale_repeats_after_cooldown_or_new_day(self):
+    def test_long_dated_whale_is_posted_once_per_day(self):
         with tempfile.TemporaryDirectory() as tmp:
             deduper = AlertDeduper(os.path.join(tmp, "alerts.json"))
             first = evaluate_contract(snap(volume=50, oi=40, mark=200, dte=45), 50, Thresholds())
@@ -402,9 +406,9 @@ class ScannerUnitTests(unittest.TestCase):
                                                ts=datetime(2026, 9, 11, 10, 13, tzinfo=ZoneInfo("America/New_York"))), 50, Thresholds())
             next_day = evaluate_contract(snap(volume=50, oi=40, mark=200, dte=45,
                                               ts=datetime(2026, 9, 12, 10, 7, tzinfo=ZoneInfo("America/New_York"))), 50, Thresholds())
-            self.assertFalse(deduper.should_send_contract(before_cooldown, 300))
-            self.assertTrue(deduper.should_send_contract(same_day, 300))
-            self.assertTrue(deduper.should_send_contract(next_day, 300))
+            self.assertFalse(deduper.should_send_contract(before_cooldown))
+            self.assertFalse(deduper.should_send_contract(same_day))
+            self.assertTrue(deduper.should_send_contract(next_day))
 
     def test_daily_report_highlights_long_dated_whales(self):
         with tempfile.TemporaryDirectory() as tmp:

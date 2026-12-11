@@ -121,6 +121,7 @@ class ScannerScorecardTests(unittest.TestCase):
         scanner = Scanner.__new__(Scanner)
         scanner.alert_log = Mock(load=Mock(return_value=records))
         scanner.discord = Mock(send_payload=Mock(return_value=sent))
+        scanner.notifiers = {"main": scanner.discord}
         scanner.scorecard = Mock()
         return scanner
 

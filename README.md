@@ -68,7 +68,7 @@ This is not the old stock scanner and does not import it at runtime. Schwab auth
 - Posts a ticker card when a ticker's put/call volume ratio today is `UOA_PUT_CALL_MIN_Z` (2) or more standard deviations from its last 20 complete days ("🔴 NVDA PUT/CALL SHIFT · PUT-HEAVY"), at most once per direction per day. Uses the whole-chain volumes stored for volume vs normal; needs 10 complete days, both sides at `UOA_PUT_CALL_MIN_VOLUME` (2,000) contracts, and starts at 10:00 ET
 - Shows the contract's bid, ask and spread on each card ("💵 Bid $2.00 / Ask $2.10 · spread 5%"); cluster cards show their lead strike's quote. SPX cards keep their SPXW price context line, which already shows a fresh quote
 - Checks open interest each weekday at 09:00 ET (`UOA_OI_CHECK_*`): alerts whose contract's OI rose by at least half the volume seen at alert time are marked `opened: true` in the alert log, and a follow-up card lists them. Contracts that expired before the check are recorded as `opened: null`
-- Suppresses duplicate alerts with cooldown and escalation rules
+- Posts each contract once per trading day, in one channel: later scans of the same contract are skipped however much it grows, and a multi-strike cluster is posted only when it has a strike not yet posted that day
 - Warms up on the first snapshot, ranks candidates, and sends at most three distinct tickers per cycle
 - Compresses grouped strikes into one summary and applies a 15-minute ticker-wide cooldown
 - Sends a persistent top-calls/top-puts Discord report at 4:05 PM Eastern
@@ -82,13 +82,29 @@ SCHWAB_CLIENT_ID=
 SCHWAB_CLIENT_SECRET=
 SCHWAB_REFRESH_TOKEN=
 DISCORD_UNUSUAL_OPTIONS_WEBHOOK=
-DISCORD_0DTE_WEBHOOK=        # optional: 0DTE alerts go here instead
-DISCORD_WHALES_WEBHOOK=      # optional: long-dated whale alerts go here instead
 SCANNER_MODE=live
 SCANNER_TIMEZONE=America/New_York
 DATA_DIR=/app/data
 LOG_LEVEL=INFO
 ```
+
+## Discord Channels
+
+Every webhook except the main one is optional. A post whose channel has no webhook goes to the main
+feed, except scanner status, which is skipped. Each alert is posted to exactly one channel; the first
+matching row wins.
+
+| Channel | Variable | What goes there |
+|---|---|---|
+| #whales | `DISCORD_WHALES_WEBHOOK` | Long-dated whale trades |
+| #0dte | `DISCORD_0DTE_WEBHOOK` | Same-day expiry contracts |
+| #earnings-flow | `DISCORD_EARNINGS_FLOW_WEBHOOK` | Alerts tagged 📅 (earnings on or before expiry) |
+| #index-flow | `DISCORD_INDEX_FLOW_WEBHOOK` | Indexes and index/sector ETFs (`UOA_INDEX_FLOW_SYMBOLS` overrides the list) |
+| #unusual-options | `DISCORD_UNUSUAL_OPTIONS_WEBHOOK` | Everything else (required) |
+| #sentiment | `DISCORD_SENTIMENT_WEBHOOK` | Put/call ratio shift cards |
+| #daily-recap | `DISCORD_DAILY_RECAP_WEBHOOK` | 16:05 ET flow report, 16:30 ET scorecard and PDF |
+| #follow-ups | `DISCORD_FOLLOWUPS_WEBHOOK` | 09:00 ET open interest check |
+| #scanner-status | `DISCORD_SCANNER_STATUS_WEBHOOK` | Startup, scan errors (once an hour per error type) and recovery |
 
 For initial authorization without Telegram, follow
 [`docs/RAILWAY_SETUP.md`](docs/RAILWAY_SETUP.md). The scanner accepts the full

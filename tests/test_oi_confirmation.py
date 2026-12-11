@@ -113,6 +113,7 @@ class ScannerTests(unittest.TestCase):
         scanner.open_interest = Mock(run=Mock(return_value=[PayloadTests().checked()]))
         scanner.oi_schedule = Mock()
         scanner.discord = Mock(send_payload=Mock(return_value=send_ok))
+        scanner.notifiers = {"main": scanner.discord}
         scanner.pending_oi_card = None
         return scanner
 

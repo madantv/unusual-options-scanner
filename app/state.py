@@ -4,7 +4,6 @@ from collections import defaultdict, deque
 from dataclasses import asdict, dataclass
 from datetime import datetime
 
-from .config import premium_tier_rank
 from .models import Alert, OptionSnapshot, Severity
 
 
@@ -143,22 +142,13 @@ class AlertDeduper:
         with open(self.path, "w") as f:
             json.dump({"contracts": {k: asdict(v) for k, v in self.contracts.items()}, "tickers": self.tickers}, f, indent=2)
 
-    def should_send_contract(self, alert: Alert, cooldown_seconds: int) -> bool:
+    def should_send_contract(self, alert: Alert) -> bool:
+        """True unless this contract was already posted today (in any channel)."""
         last = self.contracts.get(alert.snapshot.contract.option_symbol)
         if not last:
             return True
-        now = alert.snapshot.timestamp.timestamp()
-        if datetime.fromtimestamp(last.sent_at, alert.snapshot.timestamp.tzinfo).date() != alert.snapshot.timestamp.date():
-            return True
-        if severity_rank(alert.severity.value) > severity_rank(last.severity):
-            return True
-        if alert.snapshot.volume >= max(last.volume * 1.5, last.volume + 1000):
-            return True
-        if premium_tier_rank(alert.premium_tier) > premium_tier_rank(last.premium_tier):
-            return True
-        if alert.long_dated_whale and now - last.sent_at >= cooldown_seconds:
-            return True
-        return now - last.sent_at >= cooldown_seconds and alert.volume_delta_5m >= 1000
+        stamp = alert.snapshot.timestamp
+        return datetime.fromtimestamp(last.sent_at, stamp.tzinfo).date() != stamp.date()
 
     def mark_contract(self, alert: Alert) -> None:
         self.contracts[alert.snapshot.contract.option_symbol] = LastAlert(

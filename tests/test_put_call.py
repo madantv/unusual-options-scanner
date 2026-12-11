@@ -96,6 +96,7 @@ class ScannerTests(unittest.TestCase):
         scanner.volume_baseline = baseline_with(12)
         scanner.put_call_alerts = ShiftAlerts(os.path.join(tmp, "put_call_state.json"))
         scanner.discord = Mock(send_payload=Mock(return_value=sent_ok))
+        scanner.notifiers = {"main": scanner.discord}
         return scanner
 
     def test_posts_once_for_a_shifted_ticker(self):

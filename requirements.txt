@@ -1,2 +1,2 @@
 requests==2.32.3
-
+reportlab==5.1.3

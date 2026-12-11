@@ -12,6 +12,7 @@ from .market_hours import is_market_open
 from .mock import MockData
 from .oi_confirmation import OpenInterestCheck, payload as oi_payload
 from .outcomes import FILTERED_ROUTE, AlertLog, OutcomeTracker, alert_record
+from .pdf_report import report_path, write_report
 from .performance_report import ScorecardSchedule, payload as scorecard_payload, signals_for_day
 from .rules import evaluate_contract
 from .state import AlertDeduper, RollingState, severity_rank
@@ -213,8 +214,21 @@ class Scanner:
                 return
             if self.discord.send_payload(scorecard_payload(records, now.date()), "signal scorecard"):
                 self.scorecard.mark_sent(now)
+                self.send_pdf_report(records, now)
         except Exception as exc:
             LOG.warning("signal scorecard failed: %s", exc)
+
+    def send_pdf_report(self, records: list[dict], now: datetime) -> None:
+        """Write the day's full PDF report to data/<mode>/reports/ and upload it after the scorecard.
+        A failure here never blocks the scorecard; the PDF can be rebuilt with `python -m app.pdf_report`."""
+        if not self.settings.pdf_report_enabled:
+            return
+        try:
+            path = write_report(records, now.date(), report_path(self.settings.data_dir, now.date()))
+            LOG.info("daily PDF report written: %s", path)
+            self.discord.send_file(path, f"📄 Full daily report for {now:%b %d, %Y}", "daily PDF report")
+        except Exception as exc:
+            LOG.warning("daily PDF report failed: %s", exc)
 
     def check_open_interest(self, now: datetime) -> None:
         """Once each weekday morning: record whether earlier alerts opened new positions and post a

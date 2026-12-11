@@ -53,6 +53,30 @@ class DiscordNotifier:
                 time.sleep(2 ** attempt)
         return False
 
+    def send_file(self, path: str, message: str, label: str) -> bool:
+        """Upload a file (e.g. the daily PDF) with a short message; retried like send_payload."""
+        if not self.webhook_url:
+            LOG.info("discord webhook not configured; file skipped: %s", label)
+            return False
+        import json
+        import os
+
+        import requests
+
+        for attempt in range(3):
+            try:
+                with open(path, "rb") as f:
+                    resp = requests.post(self.webhook_url, timeout=30,
+                                         data={"payload_json": json.dumps({"username": "Unusual Options Scanner", "content": message})},
+                                         files={"files[0]": (os.path.basename(path), f, "application/pdf")})
+                resp.raise_for_status()
+                LOG.info("Discord file sent: %s", label)
+                return True
+            except Exception as exc:
+                LOG.warning("Discord file upload failed attempt %s: %s", attempt + 1, exc)
+                time.sleep(2 ** attempt)
+        return False
+
     def payload(self, alert: Alert) -> dict:
         snap = alert.snapshot
         color = 0x2ECC71 if snap.contract.side == OptionSide.CALL else 0xE74C3C

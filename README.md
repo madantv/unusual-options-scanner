@@ -26,6 +26,16 @@ with the best and worst signals. Print any day's scorecard with:
 uv run --no-project --env-file .env -- .venv/bin/python -m app.performance_report 2026-12-11
 ```
 
+Right after the scorecard, a full PDF report is written to `data/live/reports/daily_report_YYYY-MM-DD.pdf`
+and uploaded to the same channel (`UOA_PDF_REPORT_ENABLED`). It has the overview, charts (return
+distribution, P&L by channel, return by alert hour), breakdowns by severity, channel, side, trade side,
+days to expiry, premium size, alert hour and ticker, the best and worst 10, and every measured signal.
+Rebuild any day's PDF with:
+
+```bash
+python -m app.pdf_report 2026-12-11
+```
+
 Settings: `UOA_SCORECARD_ENABLED` (default `true`), `UOA_SCORECARD_HOUR` / `UOA_SCORECARD_MINUTE`
 (default 16:30; keep it after 16:20 so the close prices are in).
 

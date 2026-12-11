@@ -41,6 +41,7 @@ def alert_record(alert: Alert, route: str, sent_at: datetime) -> dict:
         "filter_reason": alert.filter_reason,
         "estimated_premium": alert.estimated_premium,
         "cluster_size": len(alert.members),
+        "rel_volume": alert.rel_volume,
         "cluster_strikes": sorted(member.snapshot.contract.strike for member in alert.members),
         "volume_delta_5m": alert.volume_delta_5m,
         "vol_oi": snap.vol_oi,

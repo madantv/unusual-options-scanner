@@ -41,6 +41,7 @@ class ScannerUnitTests(unittest.TestCase):
             f"{today}:0": {"6500.0": [raw("SPXW  261008C06500000"), raw("SPX   261008C06500000")]}
         }}
         client = SchwabClient.__new__(SchwabClient)
+        client.chain_volumes = {}
         client.settings = Settings()
         client.get = Mock(return_value=chain)
         snapshots = client.option_snapshots_for_symbol("SPX")
@@ -58,6 +59,7 @@ class ScannerUnitTests(unittest.TestCase):
 
     def test_spx_chain_uses_index_quote_when_chain_omits_underlying_price(self):
         client = SchwabClient.__new__(SchwabClient)
+        client.chain_volumes = {}
         client.settings = Settings()
         client.get = Mock(side_effect=[{"callExpDateMap": {}, "putExpDateMap": {}},
                                        {"$SPX": {"quote": {"lastPrice": 6500}}}])
@@ -81,6 +83,7 @@ class ScannerUnitTests(unittest.TestCase):
             "7800.0": [option("SPXW  261008C07800000"), option("SPX   261008C07800000")]
         }}}
         client = SchwabClient.__new__(SchwabClient)
+        client.chain_volumes = {}
         client.settings = Settings()
         client.get = Mock(return_value=chain)
 
@@ -116,6 +119,7 @@ class ScannerUnitTests(unittest.TestCase):
 
     def test_spx_delayed_chain_does_not_emit_spxw_price(self):
         client = SchwabClient.__new__(SchwabClient)
+        client.chain_volumes = {}
         client.settings = Settings()
         client.get = Mock(return_value={"isDelayed": True, "underlyingPrice": 7800})
         self.assertEqual(client.option_snapshots_for_symbol("SPX"), [])
@@ -222,6 +226,7 @@ class ScannerUnitTests(unittest.TestCase):
 
     def test_long_dated_whale_can_pass_far_strike_filter(self):
         client = SchwabClient.__new__(SchwabClient)
+        client.chain_volumes = {}
         client.settings = Settings(symbol_overrides={"SPY": Thresholds(long_dte_min_premium=3_000_000)})
         contract = snap(symbol="SPY", strike=350, volume=50, mark=200, dte=45)
         self.assertEqual(client._filter_near_spot([contract], 193.86), [contract])

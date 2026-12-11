@@ -144,6 +144,19 @@ with a clear error.)*
 
 This separates "busy for NVDA" from "busy for anyone".
 
+*(Done: `app/volume_baseline.py`.)* Notes:
+- Totals are summed over the whole fetched chain (40 strikes around the money, out to
+  `UOA_MAX_DTE`) before the near-spot filter, whose strike band moves with the stock. The baseline
+  means "volume in the scanned chain", measured the same way every day.
+- Each day keeps its highest total; failed fetches and zeros never overwrite it.
+- Only complete days (last seen at 15:50 ET or later) count toward the 20-day average, so
+  restarts and partial days don't drag it down. Today is never part of its own normal.
+- Time-of-day scaling uses an assumed cumulative intraday curve (`CUMULATIVE_SESSION_VOLUME`,
+  heavier at the open and close), not linear. No ratio before 10:00 ET.
+- Cold start: no ratio until 5 complete days exist. Schwab has no history of past option volume
+  to backfill from.
+- `rel_volume` is logged with each alert; clusters take their lead contract's value.
+
 ### R7 (P1): Card context line
 
 Each card gets one line:

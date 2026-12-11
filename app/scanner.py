@@ -14,6 +14,7 @@ from .outcomes import FILTERED_ROUTE, AlertLog, OutcomeTracker, alert_record
 from .performance_report import ScorecardSchedule, payload as scorecard_payload, signals_for_day
 from .rules import evaluate_contract
 from .state import AlertDeduper, RollingState, severity_rank
+from .volume_baseline import VolumeBaseline, baseline_key
 
 LOG = logging.getLogger(__name__)
 
@@ -64,6 +65,7 @@ class Scanner:
             clock_time(settings.daily_report_hour, settings.daily_report_minute),
         )
         self.alert_log = AlertLog(os.path.join(settings.data_dir, "alert_log.jsonl"))
+        self.volume_baseline = VolumeBaseline(os.path.join(settings.data_dir, "ticker_volume_history.json"))
         self.filtered_logged: set[tuple[str, object]] = set()
         self.outcomes = OutcomeTracker(self.alert_log, self.data.quote_prices, self.data.quote_marks) if settings.mode != "mock" else None
         self.scorecard = ScorecardSchedule(
@@ -97,13 +99,15 @@ class Scanner:
     def run_once(self) -> None:
         candidates, qualified = [], []
         snapshots = self.data.option_snapshots(self.settings.active_universe)
+        rel_volumes = self.relative_volumes(datetime.now(ZoneInfo(self.settings.timezone)))
         for snap in snapshots:
             has_history = self.rolling.has_history(snap)
             self.rolling.record(snap)
             if not has_history:
                 continue
             delta = self.rolling.volume_delta(snap, 300)
-            alert = evaluate_contract(snap, delta, self.settings.thresholds_for(snap.contract.symbol))
+            rel_volume = rel_volumes.get(baseline_key(snap.contract.symbol, snap.contract.side.value))
+            alert = evaluate_contract(snap, delta, self.settings.thresholds_for(snap.contract.symbol), rel_volume)
             if not alert:
                 continue
             if alert.filter_reason:
@@ -157,6 +161,20 @@ class Scanner:
             len(selected),
             ",".join(sorted(eligible_directions - selected_directions)) or "none",
         )
+
+    def relative_volumes(self, now: datetime) -> dict[str, float]:
+        """Record this scan's per-ticker chain volumes and return each ticker:side's volume against its
+        normal (R6). Data sources without chain totals (mock mode) give no ratios."""
+        totals = getattr(self.data, "chain_volumes", None)
+        if not isinstance(totals, dict) or not totals:
+            return {}
+        self.volume_baseline.record(totals, now)
+        try:
+            self.volume_baseline.save()
+        except OSError as exc:
+            LOG.warning("could not write volume history: %s", exc)
+        ratios = {key: self.volume_baseline.rel_volume(key, volume, now) for key, volume in totals.items()}
+        return {key: ratio for key, ratio in ratios.items() if ratio is not None}
 
     def log_filtered(self, alert) -> None:
         """Record a filtered card-sized signal once per contract per day, so outcome tracking can show

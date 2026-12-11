@@ -40,6 +40,8 @@ def alert_record(alert: Alert, route: str, sent_at: datetime) -> dict:
         "vol_oi": snap.vol_oi,
         "underlying_price": snap.underlying_price,
         "option_mark": snap.mark,
+        "option_bid": snap.bid,
+        "option_ask": snap.ask,
         "outcomes": {},
     }
 

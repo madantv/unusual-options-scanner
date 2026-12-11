@@ -16,6 +16,7 @@ from .mock import MockData
 from .oi_confirmation import OpenInterestCheck, payload as oi_payload
 from .outcomes import FILTERED_ROUTE, AlertLog, OutcomeTracker, alert_record
 from .pdf_report import report_path, write_report
+from .peak_prices import PeakFiller
 from .performance_report import ScorecardSchedule, payload as scorecard_payload, signals_for_day
 from .rules import evaluate_contract
 from .state import AlertDeduper, RollingState, severity_rank
@@ -215,8 +216,10 @@ class Scanner:
             LOG.warning("could not write alert log: %s", exc)
 
     def send_scorecard(self, now: datetime) -> None:
-        """Post today's signal scorecard once; days with no signals are marked done without a post."""
+        """Post today's signal scorecard once; days with no signals are marked done without a post.
+        Peak prices are filled first (one price-history request per contract), since P&L uses them."""
         try:
+            self.fill_peaks(now)
             records = self.alert_log.load()
             if not signals_for_day(records, now.date()):
                 self.scorecard.mark_sent(now)
@@ -248,6 +251,13 @@ class Scanner:
         tag = catalyst_tag(getattr(self, "earnings", None), contract.symbol, contract.expiration,
                            alert.snapshot.timestamp.date())
         return replace(alert, catalyst=tag) if tag else alert
+
+    def fill_peaks(self, now: datetime) -> None:
+        """Best effort: signals without a peak are simply left out of the P&L."""
+        try:
+            PeakFiller(self.alert_log, self.data.option_candles).fill(now.date())
+        except Exception as exc:
+            LOG.warning("peak price fill failed: %s", exc)
 
     def send_pdf_report(self, records: list[dict], now: datetime) -> None:
         """Write the day's full PDF report to data/<mode>/reports/ and upload it after the scorecard.

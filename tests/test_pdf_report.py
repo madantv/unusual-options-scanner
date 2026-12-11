@@ -18,7 +18,8 @@ def record(symbol="NVDA  261218C00195000", hour=10, ask=2.0, close=3.0, one_hour
     base = {"id": f"{symbol}@{sent.isoformat()}", "sent_at": sent.isoformat(), "route": route, "ticker": "NVDA",
             "option_symbol": symbol, "side": "CALL", "strike": 195.0, "dte": 7, "severity": "HIGH",
             "trade_side": "BUY", "estimated_premium": 800_000, "option_ask": ask, "option_mark": ask,
-            "outcomes": {"close": {"option": close}, "1h": {"option": one_hour}}}
+            "outcomes": {"close": {"option": close}, "1h": {"option": one_hour}},
+            "peak": {"option": max(close, one_hour), "at": sent.replace(hour=hour + 1).isoformat(), "source": "trades"}}
     return {**base, **extra}
 
 
@@ -39,6 +40,7 @@ class ContentTests(unittest.TestCase):
         row = measured([record()], DAY)[0]
         self.assertEqual((row["time"], row["hour"], row["dte_bucket"], row["premium"], row["exit_1h"]),
                          ("10:05", "10:00", "1-7", "$750K-2M", 2.5))
+        self.assertEqual((row["exit"], row["exit_close"], row["peak_time"]), (3.0, 3.0, "11:05"))
         self.assertAlmostEqual(row["return_pct"], 50.0)
 
     def test_buckets_and_money(self):
@@ -51,11 +53,13 @@ class ContentTests(unittest.TestCase):
                    record("QQQ  261218C00500000", route="filtered")]
         text = text_of(story(records, DAY))
         for expected in ("Signals sent / measured", "2 / 2", "Filtered out, not sent (1)", "By channel",
-                         "By ticker (top 15 by signals)", "Best 10", "All measured signals (2)", "+$100", "-$350"):
+                         "By ticker (top 15 by signals)", "Best 10", "All measured signals (2)", "+$100",
+                         "Win rate at peak", "Held to the close instead", "Peak at"):
             self.assertIn(expected, text)
 
     def test_day_without_measurable_signals_still_writes(self):
-        self.assertIn("none could be measured", text_of(story([record(outcomes={})], DAY)))
+        no_price = {k: v for k, v in record(outcomes={}).items() if k != "peak"}
+        self.assertIn("none could be measured", text_of(story([no_price], DAY)))
 
 
 class FileTests(unittest.TestCase):

@@ -18,9 +18,13 @@ uv run --no-project --env-file .env -- .venv/bin/python -m app.outcome_report
 
 At 16:30 ET each trading day the scanner posts a **Signal Scorecard** to the main Discord
 channel. Each signal (the first alert per contract that day) is scored as one contract bought
-at the ask when alerted and valued at the option mark at the close: win rate, average and
-median return, P&L per contract and per $1,000 stake, broken down by severity, channel and side,
-with the best and worst signals. Print any day's scorecard with:
+at the ask when alerted and sold at the **highest price the option reached after the alert**, up
+to the close: win rate, average and median return, P&L per contract and per $1,000 stake, broken
+down by severity, channel and side, with the best and worst signals. The peak is the highest traded
+price in Schwab's 1-minute candles starting after the alert minute (or the closing mark if higher),
+fetched just before the scorecard posts. Selling at the top is a best case no one can time exactly,
+so the close and 1-hour results are shown alongside. Backfill a day's peaks with
+`python -m app.peak_prices YYYY-MM-DD`. Print any day's scorecard with:
 
 ```bash
 uv run --no-project --env-file .env -- .venv/bin/python -m app.performance_report 2026-12-11

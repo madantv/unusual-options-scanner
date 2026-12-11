@@ -112,6 +112,19 @@ class SchwabClient:
         """Mark (bid/ask midpoint) prices, for options whose last trade may be hours old."""
         return self.quote_prices(symbols, quote_mark)
 
+    def option_candles(self, option_symbol: str, day) -> list[dict]:
+        """1-minute candles for one option on `day` (Eastern), oldest first."""
+        from datetime import datetime, time as clock
+        from zoneinfo import ZoneInfo
+
+        eastern = ZoneInfo("America/New_York")
+        start = datetime.combine(day, clock(0, 0), eastern)
+        end = datetime.combine(day, clock(23, 59), eastern)
+        data = self.get("/pricehistory", {"symbol": option_symbol, "periodType": "day", "frequencyType": "minute",
+                                          "frequency": 1, "startDate": int(start.timestamp() * 1000),
+                                          "endDate": int(end.timestamp() * 1000)})
+        return data.get("candles", [])
+
     def quote_open_interest(self, symbols: list[str]) -> dict[str, int]:
         """Current open interest for option symbols (R8)."""
         return self.quote_prices(symbols, quote_open_interest)

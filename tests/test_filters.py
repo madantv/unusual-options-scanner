@@ -97,7 +97,8 @@ class ScannerTests(unittest.TestCase):
 def record(route, close, option_symbol, ask=2.0):
     return {"sent_at": "2026-12-11T10:30:00-05:00", "ticker": "META", "strike": 600.0, "side": "CALL", "dte": 0,
             "option_symbol": option_symbol, "severity": "HIGH", "route": route, "option_ask": ask, "option_mark": ask,
-            "underlying_price": 600.0, "outcomes": {"close": {"underlying": 606.0, "option": close}}}
+            "underlying_price": 600.0, "outcomes": {"close": {"underlying": 606.0, "option": close}},
+            "peak": {"option": close, "at": None, "source": "close mark"}}
 
 
 class ReportTests(unittest.TestCase):
@@ -106,7 +107,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual([r["option_symbol"] for r in performance_report.signals_for_day(records, date(2026, 12, 11))], ["A"])
         overview = performance_report.payload(records, date(2026, 12, 11))["embeds"][0]["fields"][0]["value"]
         self.assertIn("At close: 1 signals · win 100%", overview)
-        self.assertIn("Filtered out (not sent), at close: 1 signals · win 0%", overview)
+        self.assertIn("Filtered out (not sent), at peak: 1 signals · win 0%", overview)
 
     def test_outcome_report_compares_routes(self):
         text = outcome_report.report([record("main", 3.0, "A"), record("filtered", 1.0, "B")])

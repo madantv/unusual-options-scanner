@@ -13,7 +13,10 @@ DAY = date(2026, 12, 11)
 
 
 def rec(symbol="NVDA", strike=195.0, side="CALL", ask=2.0, mark=1.9, close=None, hour=None,
-        severity="HIGH", route="main", sent="2026-12-11T10:30:00-05:00", option_symbol=None):
+        severity="HIGH", route="main", sent="2026-12-11T10:30:00-05:00", option_symbol=None, peak="close"):
+    """`peak` defaults to the close price, as when nothing traded higher after the alert."""
+    if peak == "close":
+        peak = close if close not in (None, MISSED) else None
     outcomes = {}
     if close is not None:
         outcomes["close"] = close if close == MISSED else {"underlying": 100.0, "option": close}
@@ -23,6 +26,7 @@ def rec(symbol="NVDA", strike=195.0, side="CALL", ask=2.0, mark=1.9, close=None,
         "sent_at": sent, "ticker": symbol, "strike": strike, "side": side, "dte": 7,
         "option_symbol": option_symbol or f"{symbol}{strike}{side}", "severity": severity, "route": route,
         "option_ask": ask, "option_mark": mark, "outcomes": outcomes,
+        **({"peak": {"option": peak, "at": None, "source": "close mark"}} if peak is not None else {}),
     }
 
 
@@ -74,6 +78,18 @@ class PayloadTests(unittest.TestCase):
         self.assertIn("**0dte**", fields["By channel"])
         self.assertTrue(fields["Best"].startswith("NVDA 195C"))
         self.assertIn("-50%", fields["Worst"].splitlines()[0])
+
+    def test_pnl_uses_the_peak_and_close_is_shown_for_comparison(self):
+        records = [rec(option_symbol="A", close=1.0, peak=5.0), rec(option_symbol="B", close=3.0, peak=3.0)]
+        overview = {f["name"]: f["value"] for f in pr.payload(records, DAY)["embeds"][0]["fields"]}["Overview"]
+        self.assertIn("At peak: 2 signals · win 100% · avg +100%", overview)
+        self.assertIn("At close: 2 signals · win 50%", overview)
+        self.assertIn("P&L at peak, 1 contract each: +$400", overview)
+        self.assertEqual(pr.scorecard(records, DAY)["best"][0]["exit"], 5.0)
+
+    def test_signal_without_peak_is_not_measured(self):
+        card = pr.scorecard([rec(option_symbol="A", close=2.5, peak=None)], DAY)
+        self.assertEqual((len(card["peak"]), len(card["close"])), (0, 1))
 
     def test_payload_without_results_has_only_overview(self):
         embed = pr.payload([rec(close=None)], DAY)["embeds"][0]

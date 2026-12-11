@@ -11,6 +11,9 @@ from statistics import median
 from .outcomes import HORIZONS, MISSED, AlertLog
 
 GROUPINGS = ("severity", "group", "dte_bucket", "side")
+# Moves smaller than this (in %) are noise for that horizon and count as neither hit nor miss.
+# Wider for longer horizons, since prices drift further by chance over more time.
+DEAD_ZONE_PCT = {"1h": 0.15, "close": 0.25, "1d": 0.5, "5d": 1.0}
 
 
 def dte_bucket(dte: int) -> str:
@@ -27,14 +30,16 @@ def move_pct(entry: float, later: float) -> float:
     return (later - entry) / entry * 100
 
 
-def is_hit(side: str, move: float) -> bool | None:
+def is_hit(side: str, move: float, horizon: str) -> bool | None:
     """Did the underlying move the way the alert's side implies?
 
     side: "CALL" or "PUT". move: underlying % change from alert to horizon (e.g. 0.8 = +0.8%).
-    Return True (hit), False (miss) or None (too small a move to count either way).
+    Return True (hit), False (miss) or None (inside the horizon's dead zone: too small to count).
     """
-    # TODO(user): define what counts as a hit. See the notes in the PR / chat.
-    raise NotImplementedError
+    if abs(move) < DEAD_ZONE_PCT[horizon]:
+        return None
+    directional = move if side == "CALL" else -move
+    return directional > 0
 
 
 def horizon_move(record: dict, horizon: str) -> float | None:
@@ -59,7 +64,7 @@ def summarize(records: list[dict], horizon: str, grouping: str) -> list[dict]:
         if move is None:
             continue
         signed = move if record["side"] == "CALL" else -move
-        buckets[group_key(record, grouping)].append((signed, is_hit(record["side"], move)))
+        buckets[group_key(record, grouping)].append((signed, is_hit(record["side"], move, horizon)))
     rows = []
     for key, results in sorted(buckets.items()):
         hits = sum(1 for _, hit in results if hit is True)

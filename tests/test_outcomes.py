@@ -142,7 +142,7 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual((outcome["underlying"], outcome["option"]), (192.0, None))
 
 
-def fake_hit(side, move):
+def fake_hit(side, move, horizon):
     if abs(move) < 0.25:
         return None
     return move > 0 if side == "CALL" else move < 0
@@ -160,6 +160,23 @@ class ReportTests(unittest.TestCase):
         self.assertEqual((by_side["CALL"]["n"], by_side["CALL"]["hits"], by_side["CALL"]["hit_rate"]), (2, 1, 1.0))
         self.assertEqual((by_side["PUT"]["misses"], by_side["PUT"]["hit_rate"]), (1, 0.0))
         self.assertAlmostEqual(by_side["PUT"]["median_move"], -2.0)
+
+    def test_is_hit_follows_side_outside_dead_zone(self):
+        self.assertTrue(outcome_report.is_hit("CALL", 0.6, "close"))
+        self.assertFalse(outcome_report.is_hit("CALL", -0.6, "close"))
+        self.assertTrue(outcome_report.is_hit("PUT", -0.6, "close"))
+        self.assertFalse(outcome_report.is_hit("PUT", 0.6, "close"))
+
+    def test_is_hit_dead_zone_widens_with_horizon(self):
+        self.assertIsNone(outcome_report.is_hit("CALL", 0.1, "1h"))
+        self.assertTrue(outcome_report.is_hit("CALL", 0.2, "1h"))
+        self.assertIsNone(outcome_report.is_hit("CALL", 0.8, "5d"))
+        self.assertTrue(outcome_report.is_hit("CALL", 1.2, "5d"))
+
+    def test_report_runs_end_to_end(self):
+        text = outcome_report.report([record(close={"underlying": 192.0}), record(close=MISSED)])
+        self.assertIn("[close] by severity", text)
+        self.assertIn("100%", text)
 
     def test_dte_buckets(self):
         self.assertEqual([outcome_report.dte_bucket(d) for d in (0, 5, 14, 45)], ["0DTE", "1-7", "8-20", "21+"])

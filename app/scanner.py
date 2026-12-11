@@ -110,7 +110,7 @@ class Scanner:
                 ticker_cooldown(alert, self.settings),
             )
         ]
-        selected = select_alerts(eligible)
+        selected = select_alerts(eligible, self.settings.max_whales_per_cycle)
         eligible_directions = {ticker_dedupe_key(alert) for alert in eligible if not alert.long_dated_whale}
         selected_directions = {ticker_dedupe_key(alert) for alert in selected if not alert.long_dated_whale}
         sent_at = datetime.now(ZoneInfo(self.settings.timezone))
@@ -172,12 +172,14 @@ def strongest_distinct_tickers(alerts):
     return selected
 
 
-def select_alerts(alerts):
+def select_alerts(alerts, max_whales: int | None = None):
+    """Whales first (largest premium, capped at `max_whales`), then the strongest regular alert per direction.
+    Whales over the cap are skipped this cycle; they are not marked sent, so they can return later."""
     whales = sorted(
         (alert for alert in alerts if alert.long_dated_whale),
         key=lambda alert: (alert.estimated_premium, alert_rank(alert)),
         reverse=True,
-    )
+    )[:max_whales]
     selected = list(whales)
     whale_symbols = {alert.snapshot.contract.symbol for alert in whales}
     regular = [alert for alert in alerts if not alert.long_dated_whale and alert.snapshot.contract.symbol not in whale_symbols]

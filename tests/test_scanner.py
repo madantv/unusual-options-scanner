@@ -209,7 +209,7 @@ class ScannerUnitTests(unittest.TestCase):
             premium_whale=3_000_000,
             premium_extreme_whale=5_000_000,
         )
-        contract = snap(symbol="SPY", volume=50, oi=1000, mark=200, dte=45)
+        contract = snap(symbol="SPY", volume=50, oi=40, mark=200, dte=45)
         alert = evaluate_contract(contract, 50, thresholds)
         self.assertIsNotNone(alert)
         self.assertTrue(alert.long_dated_whale)
@@ -320,7 +320,7 @@ class ScannerUnitTests(unittest.TestCase):
     def test_long_dated_whales_take_priority_without_hiding_regular_flow(self):
         regular = [evaluate_contract(snap(symbol=symbol, volume=8000, oi=500, mark=3), 5000, Thresholds())
                    for symbol in ("AMD", "TSLA", "META")]
-        whales = [evaluate_contract(snap(symbol=symbol, volume=50, oi=1000, mark=200, dte=45), 50, Thresholds())
+        whales = [evaluate_contract(snap(symbol=symbol, volume=50, oi=40, mark=200, dte=45), 50, Thresholds())
                   for symbol in ("NVDA", "SPY", "QQQ", "MSFT")]
         selected = select_alerts(regular + whales)
         self.assertEqual({alert.snapshot.contract.symbol for alert in selected}, {"AMD", "TSLA", "META", "NVDA", "SPY", "QQQ", "MSFT"})
@@ -328,14 +328,14 @@ class ScannerUnitTests(unittest.TestCase):
         self.assertEqual(len(strongest_distinct_tickers(regular)), 3)
 
     def test_distinct_long_dated_contracts_on_same_ticker_are_both_sent(self):
-        first = evaluate_contract(snap(symbol="NVDA", strike=195, volume=50, mark=200, dte=45), 50, Thresholds())
-        second = evaluate_contract(snap(symbol="NVDA", strike=200, volume=60, mark=200, dte=45), 60, Thresholds())
+        first = evaluate_contract(snap(symbol="NVDA", strike=195, volume=50, oi=40, mark=200, dte=45), 50, Thresholds())
+        second = evaluate_contract(snap(symbol="NVDA", strike=200, volume=60, oi=40, mark=200, dte=45), 60, Thresholds())
         self.assertEqual(select_alerts([first, second]), [second, first])
 
     def test_scanner_sends_whales_despite_ticker_cooldown(self):
         scanner = Scanner.__new__(Scanner)
-        scanner.settings = Settings(core_universe={"NVDA"})
-        contracts = [snap(symbol=symbol, volume=50, oi=1000, mark=200, dte=45)
+        scanner.settings = Settings(core_universe={"NVDA"}, max_whales_per_cycle=10)
+        contracts = [snap(symbol=symbol, volume=50, oi=40, mark=200, dte=45)
                      for symbol in ("NVDA", "SPY", "QQQ", "MSFT")]
         scanner.data = Mock(option_snapshots=Mock(return_value=contracts))
         scanner.rolling = Mock(has_history=Mock(return_value=True), volume_delta=Mock(return_value=50))
@@ -353,16 +353,49 @@ class ScannerUnitTests(unittest.TestCase):
         self.assertEqual(sorted(record["ticker"] for record in logged), ["MSFT", "NVDA", "QQQ", "SPY"])
         self.assertTrue(all(record["route"] == "main" for record in logged))
 
+    def test_whale_needs_vol_oi_floor(self):
+        quiet = evaluate_contract(snap(volume=50, oi=1000, mark=200, dte=45), 50, Thresholds())
+        unusual = evaluate_contract(snap(volume=50, oi=40, mark=200, dte=45), 50, Thresholds())
+        new_contract = evaluate_contract(snap(volume=50, oi=0, mark=200, dte=45), 50, Thresholds())
+        self.assertIsNone(quiet)
+        self.assertTrue(unusual.long_dated_whale)
+        self.assertTrue(new_contract.long_dated_whale)
+
+    def test_big_quiet_long_dated_flow_falls_back_to_regular_rules(self):
+        alert = evaluate_contract(snap(volume=6000, oi=10000, mark=4, dte=45), 6000, Thresholds())
+        self.assertIsNotNone(alert)
+        self.assertFalse(alert.long_dated_whale)
+
+    def test_whales_are_capped_per_cycle_by_premium(self):
+        whales = [evaluate_contract(snap(symbol=symbol, volume=volume, oi=40, mark=200, dte=45), volume, Thresholds())
+                  for symbol, volume in (("NVDA", 50), ("SPY", 80), ("QQQ", 60), ("MSFT", 70))]
+        selected = select_alerts(whales, max_whales=2)
+        self.assertEqual([a.snapshot.contract.symbol for a in selected], ["SPY", "MSFT"])
+        self.assertEqual(len(select_alerts(whales)), 4)
+
+    def test_capped_whale_does_not_hide_regular_flow_on_its_ticker(self):
+        big = evaluate_contract(snap(symbol="SPY", volume=80, oi=40, mark=200, dte=45), 80, Thresholds())
+        small = evaluate_contract(snap(symbol="NVDA", volume=50, oi=40, mark=200, dte=45), 50, Thresholds())
+        regular = evaluate_contract(snap(symbol="NVDA", volume=8000, oi=500, mark=3), 5000, Thresholds())
+        selected = select_alerts([big, small, regular], max_whales=1)
+        self.assertEqual(selected, [big, regular])
+
+    def test_settings_read_whale_rules(self):
+        with patch.dict(os.environ, {"UOA_LONG_DTE_WHALE_MIN_VOL_OI": "1.5", "UOA_MAX_WHALES_PER_CYCLE": "2"}):
+            settings = load_settings()
+        self.assertEqual(settings.thresholds.long_dte_whale_min_vol_oi, 1.5)
+        self.assertEqual(settings.max_whales_per_cycle, 2)
+
     def test_long_dated_whale_repeats_after_cooldown_or_new_day(self):
         with tempfile.TemporaryDirectory() as tmp:
             deduper = AlertDeduper(os.path.join(tmp, "alerts.json"))
-            first = evaluate_contract(snap(volume=50, oi=1000, mark=200, dte=45), 50, Thresholds())
+            first = evaluate_contract(snap(volume=50, oi=40, mark=200, dte=45), 50, Thresholds())
             deduper.mark_contract(first)
-            before_cooldown = evaluate_contract(snap(volume=60, oi=1000, mark=200, dte=45,
+            before_cooldown = evaluate_contract(snap(volume=60, oi=40, mark=200, dte=45,
                                                       ts=datetime(2026, 9, 11, 10, 10, tzinfo=ZoneInfo("America/New_York"))), 50, Thresholds())
-            same_day = evaluate_contract(snap(volume=100, oi=1000, mark=200, dte=45,
+            same_day = evaluate_contract(snap(volume=100, oi=40, mark=200, dte=45,
                                                ts=datetime(2026, 9, 11, 10, 13, tzinfo=ZoneInfo("America/New_York"))), 50, Thresholds())
-            next_day = evaluate_contract(snap(volume=50, oi=1000, mark=200, dte=45,
+            next_day = evaluate_contract(snap(volume=50, oi=40, mark=200, dte=45,
                                               ts=datetime(2026, 9, 12, 10, 7, tzinfo=ZoneInfo("America/New_York"))), 50, Thresholds())
             self.assertFalse(deduper.should_send_contract(before_cooldown, 300))
             self.assertTrue(deduper.should_send_contract(same_day, 300))
@@ -371,7 +404,7 @@ class ScannerUnitTests(unittest.TestCase):
     def test_daily_report_highlights_long_dated_whales(self):
         with tempfile.TemporaryDirectory() as tmp:
             report = DailyOptionsReport(os.path.join(tmp, "report.json"), top_count=5)
-            whale = evaluate_contract(snap(symbol="NVDA", volume=50, oi=1000, mark=200, dte=45), 50, Thresholds())
+            whale = evaluate_contract(snap(symbol="NVDA", volume=50, oi=40, mark=200, dte=45), 50, Thresholds())
             report.record(whale)
             payload = report.payload(snap().timestamp)
             field = next(item for item in payload["embeds"][0]["fields"] if item["name"] == "Long-Dated $1M+ Activity")

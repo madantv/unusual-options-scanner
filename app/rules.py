@@ -7,11 +7,8 @@ def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds
     min_volume = thresholds.min_volume_0dte if snapshot.contract.dte == 0 else thresholds.min_volume
     min_delta = thresholds.min_5m_volume_increase_0dte if snapshot.contract.dte == 0 else thresholds.min_5m_volume_increase
     premium = estimated_premium(snapshot, volume_delta_5m)
-    long_dated_whale = (
-        thresholds.long_dte_whale_min_days <= snapshot.contract.dte <= thresholds.long_dte_whale_max_days
-        and premium >= thresholds.long_dte_whale_min_premium
-    )
     ratio = snapshot.vol_oi
+    long_dated_whale = is_long_dated_whale(snapshot, premium, ratio, thresholds)
     long_dte = snapshot.contract.dte > 7
     score = 0
     reasons = []
@@ -72,6 +69,16 @@ def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds
     if long_dated_whale and severity in (Severity.WATCH, Severity.UNUSUAL):
         severity = Severity.HIGH
     return Alert("contract", severity, title, snapshot, reasons, volume_delta_5m, premium, long_dated_whale=long_dated_whale)
+
+
+def is_long_dated_whale(snapshot: OptionSnapshot, premium: float, ratio: float | None, thresholds: Thresholds) -> bool:
+    """Big long-dated premium that is also unusual for the contract. Zero open interest (ratio None)
+    counts as unusual: all of that volume is new positioning."""
+    return (
+        thresholds.long_dte_whale_min_days <= snapshot.contract.dte <= thresholds.long_dte_whale_max_days
+        and premium >= thresholds.long_dte_whale_min_premium
+        and (ratio is None or ratio >= thresholds.long_dte_whale_min_vol_oi)
+    )
 
 
 def has_long_dte_signal(snapshot: OptionSnapshot, premium: float, ratio: float | None, thresholds: Thresholds) -> bool:

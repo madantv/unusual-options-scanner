@@ -60,6 +60,7 @@ class Thresholds:
     long_dte_whale_min_days: int = 21
     long_dte_whale_max_days: int = 60
     long_dte_whale_min_premium: float = 1_000_000
+    long_dte_whale_min_vol_oi: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,7 @@ class Settings:
     cluster_min_contracts: int = 3
     cluster_max_strike_gap_pct: float = 0.025
     symbol_cooldown_seconds: int = 900
+    max_whales_per_cycle: int = 3
     min_card_premium: float = 150_000
     daily_report_enabled: bool = True
     daily_report_hour: int = 16
@@ -121,6 +123,7 @@ def load_settings() -> Settings:
         long_dte_whale_min_days=int(os.getenv("UOA_LONG_DTE_WHALE_MIN_DAYS", "21")),
         long_dte_whale_max_days=int(os.getenv("UOA_LONG_DTE_WHALE_MAX_DAYS", "60")),
         long_dte_whale_min_premium=float(os.getenv("UOA_LONG_DTE_WHALE_MIN_PREMIUM", "1000000")),
+        long_dte_whale_min_vol_oi=float(os.getenv("UOA_LONG_DTE_WHALE_MIN_VOL_OI", "1.0")),
     )
     etf_t = replace(
         t,
@@ -161,6 +164,7 @@ def load_settings() -> Settings:
         cluster_min_contracts=int(os.getenv("UOA_CLUSTER_MIN_CONTRACTS", "3")),
         cluster_max_strike_gap_pct=float(os.getenv("UOA_CLUSTER_MAX_STRIKE_GAP_PCT", "0.025")),
         symbol_cooldown_seconds=int(os.getenv("UOA_SYMBOL_COOLDOWN_SECONDS", "900")),
+        max_whales_per_cycle=max(0, int(os.getenv("UOA_MAX_WHALES_PER_CYCLE", "3"))),
         min_card_premium=max(150_000, float(os.getenv("UOA_MIN_CARD_PREMIUM", "150000"))),
         daily_report_enabled=os.getenv("UOA_DAILY_REPORT_ENABLED", "true").lower() not in {"0", "false", "no"},
         daily_report_hour=int(os.getenv("UOA_DAILY_REPORT_HOUR", "16")),

@@ -43,6 +43,13 @@ class ContentTests(unittest.TestCase):
         self.assertEqual((row["exit"], row["exit_close"], row["peak_time"]), (3.0, 3.0, "11:05"))
         self.assertAlmostEqual(row["return_pct"], 50.0)
 
+    def test_times_are_shown_in_eastern_even_when_logged_in_utc(self):
+        utc = record()
+        utc["sent_at"] = datetime(2026, 12, 11, 15, 5, tzinfo=ZoneInfo("UTC")).isoformat()  # 10:05 ET
+        utc["peak"]["at"] = datetime(2026, 12, 11, 16, 5, tzinfo=ZoneInfo("UTC")).isoformat()  # 11:05 ET
+        row = measured([utc], DAY)[0]
+        self.assertEqual((row["time"], row["hour"], row["peak_time"]), ("10:05", "10:00", "11:05"))
+
     def test_buckets_and_money(self):
         self.assertEqual([premium_bucket(p) for p in (6e6, 2e6, 300_000, 10, None)],
                          ["$5M+", "$2M-5M", "$250K-750K", "under $250K", "under $250K"])
@@ -54,7 +61,8 @@ class ContentTests(unittest.TestCase):
         text = text_of(story(records, DAY))
         for expected in ("Signals sent / measured", "2 / 2", "Filtered out, not sent (1)", "By channel",
                          "By ticker (top 15 by signals)", "Best 10", "All measured signals (2)", "+$100",
-                         "Win rate at peak", "Held to the close instead", "Peak at"):
+                         "Win rate at peak", "Held to the close instead", "Time (ET)", "Peak at (ET)",
+                         "By alert hour (ET)", "All times are US Eastern (ET)"):
             self.assertIn(expected, text)
 
     def test_day_without_measurable_signals_still_writes(self):

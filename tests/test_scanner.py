@@ -343,11 +343,15 @@ class ScannerUnitTests(unittest.TestCase):
         scanner.deduper = Mock(should_send_contract=Mock(return_value=True), should_send_ticker=Mock(return_value=False))
         scanner.discord = Mock(send_group=Mock(return_value=True))
         scanner.zero_dte_discord = None
+        scanner.alert_log = Mock()
         scanner.run_once()
         self.assertEqual(scanner.discord.send_group.call_count, 2)
         self.assertEqual([len(call.args[0]) for call in scanner.discord.send_group.call_args_list], [3, 1])
         scanner.deduper.should_send_ticker.assert_not_called()
         self.assertEqual(scanner.deduper.mark_contract.call_count, 4)
+        logged = [record for call in scanner.alert_log.append.call_args_list for record in call.args[0]]
+        self.assertEqual(sorted(record["ticker"] for record in logged), ["MSFT", "NVDA", "QQQ", "SPY"])
+        self.assertTrue(all(record["route"] == "main" for record in logged))
 
     def test_long_dated_whale_repeats_after_cooldown_or_new_day(self):
         with tempfile.TemporaryDirectory() as tmp:

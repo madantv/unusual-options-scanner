@@ -9,6 +9,7 @@ from .daily_report import DailyOptionsReport
 from .discord import DiscordNotifier
 from .market_hours import is_market_open
 from .mock import MockData
+from .outcomes import AlertLog, OutcomeTracker, alert_record
 from .rules import evaluate_contract
 from .state import AlertDeduper, RollingState, severity_rank
 
@@ -49,6 +50,8 @@ class Scanner:
             settings.daily_report_top_count,
             clock_time(settings.daily_report_hour, settings.daily_report_minute),
         )
+        self.alert_log = AlertLog(os.path.join(settings.data_dir, "alert_log.jsonl"))
+        self.outcomes = OutcomeTracker(self.alert_log, self.data.quote_prices, self.data.quote_marks) if settings.mode != "mock" else None
 
     def run(self) -> None:
         LOG.info("scanner started mode=%s universe=%s", self.settings.mode, ",".join(self.settings.active_universe))
@@ -59,6 +62,8 @@ class Scanner:
             if self.settings.mode != "mock" and self.settings.daily_report_enabled and self.daily_report.is_due(now):
                 if self.discord.send_payload(self.daily_report.payload(now), "daily options flow report"):
                     self.daily_report.mark_sent(now)
+            if self.outcomes is not None:
+                self.update_outcomes(now)
             if self.settings.mode != "mock" and not is_market_open(self.settings.timezone):
                 LOG.info("market closed; sleeping")
                 time.sleep(min(self.settings.poll_seconds, 300))
@@ -101,10 +106,13 @@ class Scanner:
         selected = select_alerts(eligible)
         eligible_directions = {ticker_dedupe_key(alert) for alert in eligible if not alert.long_dated_whale}
         selected_directions = {ticker_dedupe_key(alert) for alert in selected if not alert.long_dated_whale}
+        sent_at = datetime.now(ZoneInfo(self.settings.timezone))
         for notifier, routed in route_by_dte(selected, self.discord, self.zero_dte_discord):
+            route = "0dte" if notifier is self.zero_dte_discord else "main"
             for offset in range(0, len(routed), ALERTS_PER_CARD):
                 group = routed[offset:offset + ALERTS_PER_CARD]
                 if notifier.send_group(group):
+                    self.log_sent(group, route, sent_at)
                     for alert in group:
                         self.deduper.mark_ticker(ticker_dedupe_key(alert), now_ts)
                         if alert.alert_type == "contract":
@@ -118,6 +126,18 @@ class Scanner:
             len(selected),
             ",".join(sorted(eligible_directions - selected_directions)) or "none",
         )
+
+    def log_sent(self, alerts, route: str, sent_at: datetime) -> None:
+        try:
+            self.alert_log.append([alert_record(alert, route, sent_at) for alert in alerts])
+        except OSError as exc:
+            LOG.warning("could not write alert log: %s", exc)
+
+    def update_outcomes(self, now: datetime) -> None:
+        try:
+            self.outcomes.update(now)
+        except Exception as exc:
+            LOG.warning("alert outcome update failed: %s", exc)
 
 
 def strongest_distinct_tickers(alerts):

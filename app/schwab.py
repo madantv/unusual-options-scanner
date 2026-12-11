@@ -89,8 +89,9 @@ class SchwabClient:
         if not chain_underlying:
             return []
         snaps = []
-        snaps.extend(self._parse_side(symbol, data.get("callExpDateMap", {}), OptionSide.CALL, chain_underlying, now))
-        snaps.extend(self._parse_side(symbol, data.get("putExpDateMap", {}), OptionSide.PUT, chain_underlying, now))
+        prev_close = num((data.get("underlying") or {}).get("close"))
+        for side, key in ((OptionSide.CALL, "callExpDateMap"), (OptionSide.PUT, "putExpDateMap")):
+            snaps.extend(self._parse_side(symbol, data.get(key, {}), side, chain_underlying, now, prev_close))
         self.record_chain_volumes(snaps)
         return self._filter_near_spot(snaps, chain_underlying)
 
@@ -254,7 +255,8 @@ class SchwabClient:
         LOG.info("Schwab authorization completed; remove SCHWAB_AUTH_CALLBACK_URL from Railway")
         return tokens
 
-    def _parse_side(self, symbol: str, exp_map: dict, side: OptionSide, underlying: float, now: datetime) -> list[OptionSnapshot]:
+    def _parse_side(self, symbol: str, exp_map: dict, side: OptionSide, underlying: float, now: datetime,
+                    prev_close: float | None = None) -> list[OptionSnapshot]:
         out = []
         for exp_key, strikes in exp_map.items():
             expiration = parse_expiration(exp_key)
@@ -293,6 +295,7 @@ class SchwabClient:
                         quote_time=option_time(raw.get("quoteTimeInLong"), self.settings.timezone),
                         last_trade_time=option_time(raw.get("tradeTimeInLong"), self.settings.timezone),
                         last_trade_price=num(raw.get("last")),
+                        underlying_prev_close=prev_close,
                     ))
         return out
 

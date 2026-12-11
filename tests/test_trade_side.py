@@ -86,14 +86,15 @@ class OutputTests(unittest.TestCase):
         notifier = DiscordNotifier("")
         self.assertIn("bought at ask (est.)", notifier.group_payload([alert])["embeds"][0]["description"])
         fields = {f["name"]: f["value"] for f in notifier.payload(alert)["embeds"][0]["fields"]}
-        self.assertEqual(fields["Trade Side"], "🟢 bought at ask (est.)")
+        self.assertIn("🟢 bought at ask (est.)", fields["Context"])
         self.assertEqual(alert_record(alert, "main", NOW)["trade_side"], "BUY")
 
     def test_unknown_side_is_not_shown(self):
         alert = evaluate_contract(snap(last=None), 2141, Thresholds(min_score=1))
         notifier = DiscordNotifier("")
         self.assertNotIn("(est.)", notifier.group_payload([alert])["embeds"][0]["description"])
-        self.assertNotIn("Trade Side", [f["name"] for f in notifier.payload(alert)["embeds"][0]["fields"]])
+        fields = {f["name"]: f["value"] for f in notifier.payload(alert)["embeds"][0]["fields"]}
+        self.assertNotIn("(est.)", fields.get("Context", ""))
 
 
 if __name__ == "__main__":

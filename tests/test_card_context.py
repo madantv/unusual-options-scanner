@@ -1,0 +1,83 @@
+"""R7: one context line per card (moneyness, delta, the underlying's move, trade side, relative volume)."""
+import unittest
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+from app.aggregation import cluster_alerts
+from app.card_context import context_line, moneyness, underlying_move
+from app.config import Settings
+from app.discord import DiscordNotifier
+from app.models import Alert, OptionContract, OptionSide, OptionSnapshot, Severity, TradeSide
+
+NOW = datetime(2026, 12, 11, 12, 0, tzinfo=ZoneInfo("America/New_York"))
+
+
+def snap(strike=210.0, side=OptionSide.CALL, spot=200.0, prev_close=203.66, delta=0.32, symbol="AAPL"):
+    contract = OptionContract(symbol, f"{symbol}  261218{side.value[0]}{int(strike * 1000):08d}", date(2026, 12, 18),
+                              strike, side, 7)
+    return OptionSnapshot(contract, 5000, 500, 2.0, spot, NOW, delta=delta, underlying_prev_close=prev_close)
+
+
+def alert(snapshot=None, trade_side=TradeSide.UNKNOWN, rel_volume=None):
+    return Alert("contract", Severity.HIGH, "x", snapshot or snap(), [], 500, 200_000,
+                 trade_side=trade_side, rel_volume=rel_volume)
+
+
+class PartTests(unittest.TestCase):
+    def test_moneyness_for_calls_and_puts(self):
+        self.assertEqual(moneyness(snap(strike=210)), "5.0% OTM")
+        self.assertEqual(moneyness(snap(strike=190)), "5.0% ITM")
+        self.assertEqual(moneyness(snap(strike=190, side=OptionSide.PUT)), "5.0% OTM")
+        self.assertEqual(moneyness(snap(strike=210, side=OptionSide.PUT)), "5.0% ITM")
+        self.assertEqual(moneyness(snap(strike=200.1)), "ATM")
+        self.assertIsNone(moneyness(snap(spot=None)))
+
+    def test_underlying_move_is_against_the_previous_close(self):
+        self.assertEqual(underlying_move(snap()), "AAPL -1.8% today")
+        self.assertEqual(underlying_move(snap(prev_close=196.0)), "AAPL +2.0% today")
+        self.assertIsNone(underlying_move(snap(prev_close=None)))
+
+
+class LineTests(unittest.TestCase):
+    def test_full_line_in_order(self):
+        line = context_line(alert(trade_side=TradeSide.BUY, rel_volume=3.4))
+        self.assertEqual(line, "5.0% OTM · Δ +0.32 · AAPL -1.8% today · 🟢 bought at ask (est.) · 3.4× normal")
+
+    def test_missing_parts_are_left_out(self):
+        self.assertEqual(context_line(alert(snap(delta=None, prev_close=None))), "5.0% OTM")
+        self.assertEqual(context_line(alert(snap(spot=None, delta=None))), "")
+
+    def test_group_card_and_single_card_show_it(self):
+        notifier = DiscordNotifier("")
+        a = alert(trade_side=TradeSide.SELL)
+        text = notifier.group_payload([a])["embeds"][0]["description"]
+        self.assertIn("5.0% OTM · Δ +0.32 · AAPL -1.8% today · 🔴 sold at bid (est.)", text)
+        self.assertEqual(text.count("sold at bid"), 1)  # not repeated on the detail line
+        fields = {f["name"]: f["value"] for f in notifier.payload(a)["embeds"][0]["fields"]}
+        self.assertEqual(fields["Context"], context_line(a))
+
+    def test_card_without_context_has_no_blank_line(self):
+        text = DiscordNotifier("").group_payload([alert(snap(spot=None, delta=None))])["embeds"][0]["description"]
+        self.assertNotIn("\n\n", text)
+
+    def test_cluster_line_describes_its_lead(self):
+        members = [alert(snap(strike=k)) for k in (205, 207.5, 210)]
+        members[2] = Alert("contract", Severity.HIGH, "x", snap(strike=210), [], 500, 900_000)
+        cluster = cluster_alerts(members, Settings(cluster_min_contracts=3))[0][0]
+        self.assertTrue(context_line(cluster).startswith("5.0% OTM"))
+
+
+class ChainTests(unittest.TestCase):
+    def test_previous_close_reaches_the_snapshot(self):
+        from app.config import Settings as AppSettings
+        from app.schwab import SchwabClient
+        client = SchwabClient.__new__(SchwabClient)
+        client.settings = AppSettings()
+        exp_map = {"2026-12-18:7": {"210.0": [{"symbol": "AAPL  261218C00210000", "totalVolume": 10,
+                                               "openInterest": 5, "mark": 2.0, "delta": 0.3}]}}
+        snaps = client._parse_side("AAPL", exp_map, OptionSide.CALL, 200.0, NOW, prev_close=203.66)
+        self.assertEqual(snaps[0].underlying_prev_close, 203.66)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -48,6 +48,7 @@ This is not the old stock scanner and does not import it at runtime. Schwab auth
 - Lets 30DTE-60DTE whale flow through when premium/Vol-OI is meaningful
 - Combines nearby strikes on one ticker and side that qualify in the same scan into one multi-strike cluster card (`UOA_CLUSTER_MIN_CONTRACTS`, `UOA_CLUSTER_MAX_STRIKE_GAP_PCT`, expiries within 14 days). Clusters mixing bought and sold legs are treated as spreads and sent as single contracts. Labelled (est.): a chain snapshot can't see true exchange sweeps
 - Compares each ticker's call and put volume with its own normal (`data/live/ticker_volume_history.json`, last 20 complete days, scaled for time of day). At `UOA_REL_VOLUME_MIN` (3x) or more it adds a scoring point and the card shows "3.4× normal". Needs 5 complete days of history before it starts
+- Adds a context line to each card: distance from spot, delta, the underlying's move today, trade side and volume vs normal
 - Suppresses duplicate alerts with cooldown and escalation rules
 - Warms up on the first snapshot, ranks candidates, and sends at most three distinct tickers per cycle
 - Compresses grouped strikes into one summary and applies a 15-minute ticker-wide cooldown

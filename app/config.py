@@ -121,6 +121,8 @@ class Settings:
     scorecard_hour: int = 16
     scorecard_minute: int = 30
     pdf_report_enabled: bool = True
+    earnings_enabled: bool = True
+    earnings_horizon_days: int = 45
     oi_check_enabled: bool = True
     oi_check_hour: int = 9
     oi_check_minute: int = 0
@@ -215,6 +217,8 @@ def load_settings() -> Settings:
         scorecard_hour=int(os.getenv("UOA_SCORECARD_HOUR", "16")),
         scorecard_minute=int(os.getenv("UOA_SCORECARD_MINUTE", "30")),
         pdf_report_enabled=os.getenv("UOA_PDF_REPORT_ENABLED", "true").lower() not in {"0", "false", "no"},
+        earnings_enabled=os.getenv("UOA_EARNINGS_ENABLED", "true").lower() not in {"0", "false", "no"},
+        earnings_horizon_days=int(os.getenv("UOA_EARNINGS_HORIZON_DAYS", "45")),
         oi_check_enabled=os.getenv("UOA_OI_CHECK_ENABLED", "true").lower() not in {"0", "false", "no"},
         oi_check_hour=int(os.getenv("UOA_OI_CHECK_HOUR", "9")),
         oi_check_minute=int(os.getenv("UOA_OI_CHECK_MINUTE", "0")),

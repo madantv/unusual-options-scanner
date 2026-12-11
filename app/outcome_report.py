@@ -10,7 +10,7 @@ from statistics import median
 
 from .outcomes import FILTERED_ROUTE, HORIZONS, MISSED, AlertLog
 
-GROUPINGS = ("severity", "group", "dte_bucket", "side", "trade_side", "opened")
+GROUPINGS = ("severity", "group", "dte_bucket", "side", "trade_side", "opened", "earnings_before_expiry")
 # Moves smaller than this (in %) are noise for that horizon and count as neither hit nor miss.
 # Wider for longer horizons, since prices drift further by chance over more time.
 DEAD_ZONE_PCT = {"1h": 0.15, "close": 0.25, "1d": 0.5, "5d": 1.0}
@@ -53,6 +53,8 @@ def horizon_move(record: dict, horizon: str) -> float | None:
 def group_key(record: dict, grouping: str) -> str:
     if grouping == "dte_bucket":
         return dte_bucket(record["dte"])
+    if grouping == "earnings_before_expiry":
+        return "?" if "catalyst" not in record else str(record["catalyst"] is not None)
     return str(record.get(grouping, "?"))
 
 

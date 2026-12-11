@@ -46,5 +46,6 @@ def context_line(alert: Alert) -> str:
         underlying_move(snapshot),
         side_label(alert.trade_side) or None,
         None if alert.rel_volume is None else rel_volume_label(alert.rel_volume),
+        alert.catalyst,
     ]
     return " · ".join(part for part in parts if part)

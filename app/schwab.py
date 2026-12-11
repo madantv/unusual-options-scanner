@@ -109,6 +109,10 @@ class SchwabClient:
         """Mark (bid/ask midpoint) prices, for options whose last trade may be hours old."""
         return self.quote_prices(symbols, quote_mark)
 
+    def quote_open_interest(self, symbols: list[str]) -> dict[str, int]:
+        """Current open interest for option symbols (R8)."""
+        return self.quote_prices(symbols, quote_open_interest)
+
     def quote_prices(self, symbols: list[str], extract=None) -> dict[str, float]:
         """One /quotes request per batch instead of one per symbol; failed batches fall back per symbol."""
         extract = extract or quote_last_price
@@ -322,6 +326,11 @@ class SchwabClient:
 def quote_last_price(data: dict, symbol: str) -> float | None:
     quote = data.get(symbol, {}).get("quote", {})
     return num(quote.get("lastPrice") or quote.get("mark") or quote.get("closePrice"))
+
+
+def quote_open_interest(data: dict, symbol: str) -> int | None:
+    value = num(data.get(symbol, {}).get("quote", {}).get("openInterest"))
+    return None if value is None else int(value)
 
 
 def quote_mark(data: dict, symbol: str) -> float | None:

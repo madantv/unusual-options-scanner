@@ -181,6 +181,16 @@ Vs Normal fields. For a cluster the line describes its lead contract.
 
 Can't be real-time, but it is the strongest after-the-fact confirmation available.
 
+*(Done: `app/oi_confirmation.py`.)* Notes:
+- Runs once each weekday at or after 09:00 ET (`UOA_OI_CHECK_*`), for unchecked alerts from
+  earlier days within 5 days, so Monday covers Friday.
+- "Alerted volume" is the contract's day volume when the alert was logged; the alert log now
+  records `volume` and `open_interest` for this. Alerts logged before R8 lack them and are skipped.
+- Contracts that expired before the check (most 0DTE) get `opened: null` with reason "expired".
+  Contracts missing from the quote are retried the next day.
+- Filtered signals are checked and recorded but not posted. The outcome report groups by `opened`.
+- Results are saved before posting; a failed post is retried without checking again.
+
 ### R9 (P2): Implied volatility change
 
 - R9.1 Parse `volatility` from the Schwab chain into `OptionSnapshot`. It isn't stored today.

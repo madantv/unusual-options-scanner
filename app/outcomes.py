@@ -40,6 +40,8 @@ def alert_record(alert: Alert, route: str, sent_at: datetime) -> dict:
         "trade_side": alert.trade_side.value,
         "filter_reason": alert.filter_reason,
         "estimated_premium": alert.estimated_premium,
+        "volume": snap.volume,
+        "open_interest": snap.open_interest,
         "cluster_size": len(alert.members),
         "rel_volume": alert.rel_volume,
         "cluster_strikes": sorted(member.snapshot.contract.strike for member in alert.members),

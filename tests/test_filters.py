@@ -74,7 +74,7 @@ class ScannerTests(unittest.TestCase):
         scanner = Scanner.__new__(Scanner)
         scanner.settings = Settings(core_universe={"META"})
         scanner.data = Mock(option_snapshots=Mock(return_value=snapshots))
-        scanner.rolling = Mock(has_history=Mock(return_value=True), volume_delta=Mock(return_value=3000))
+        scanner.rolling = Mock(has_history=Mock(return_value=True), volume_delta=Mock(return_value=3000), iv_change=Mock(return_value=None))
         scanner.daily_report = Mock()
         scanner.deduper = Mock(should_send_contract=Mock(return_value=True), should_send_ticker=Mock(return_value=True))
         scanner.discord = Mock(send_group=Mock(return_value=True))

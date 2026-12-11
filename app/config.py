@@ -69,6 +69,7 @@ class Thresholds:
     min_extrinsic_share: float = 0.10
     max_spread_pct: float = 0.40
     rel_volume_min: float = 3.0
+    iv_rise_min: float = 2.0
 
     def __post_init__(self) -> None:
         tiers = (self.premium_large, self.premium_major, self.premium_whale, self.premium_extreme_whale)
@@ -161,6 +162,7 @@ def load_settings() -> Settings:
         min_extrinsic_share=float(os.getenv("UOA_MIN_EXTRINSIC_SHARE", "0.10")),
         max_spread_pct=float(os.getenv("UOA_MAX_SPREAD_PCT", "0.40")),
         rel_volume_min=float(os.getenv("UOA_REL_VOLUME_MIN", "3.0")),
+        iv_rise_min=float(os.getenv("UOA_IV_RISE_MIN", "2.0")),
     )
     etf_t = replace(
         t,

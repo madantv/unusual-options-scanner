@@ -6,7 +6,7 @@ from .trade_side import BUYER_SIDES, classify_trade_side
 
 
 def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds: Thresholds,
-                      rel_volume: float | None = None) -> Alert | None:
+                      rel_volume: float | None = None, iv_change: float | None = None) -> Alert | None:
     min_volume = thresholds.min_volume_0dte if snapshot.contract.dte == 0 else thresholds.min_volume
     min_delta = thresholds.min_5m_volume_increase_0dte if snapshot.contract.dte == 0 else thresholds.min_5m_volume_increase
     premium = estimated_premium(snapshot, volume_delta_5m)
@@ -66,6 +66,12 @@ def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds
     if rel_volume is not None and rel_volume >= thresholds.rel_volume_min:
         score += 1
         reasons.append(f"{snapshot.contract.symbol} {snapshot.contract.side.value.lower()} volume {rel_volume:.1f}x its normal")
+    # 0DTE IV swings several points in minutes from expiry mechanics alone, so R9 skips it.
+    if snapshot.contract.dte == 0:
+        iv_change = None
+    if iv_change is not None and iv_change >= thresholds.iv_rise_min and volume_delta_5m >= min_delta:
+        score += 1
+        reasons.append(f"IV up {iv_change:.1f} pts with a 5m volume burst")
     if trade_side == TradeSide.BUY:
         score += 1
         reasons.append("last print at or above the ask")
@@ -88,7 +94,7 @@ def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds
     return Alert("contract", severity, title, snapshot, reasons, volume_delta_5m, premium,
                  long_dated_whale=long_dated_whale, trade_side=trade_side,
                  filter_reason=filter_reason(snapshot, thresholds),
-                 premium_tier=thresholds.premium_tier(premium), rel_volume=rel_volume)
+                 premium_tier=thresholds.premium_tier(premium), rel_volume=rel_volume, iv_change=iv_change)
 
 
 def is_long_dated_whale(snapshot: OptionSnapshot, premium: float, ratio: float | None, thresholds: Thresholds) -> bool:

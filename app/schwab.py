@@ -2,6 +2,7 @@ import base64
 import fcntl
 import json
 import logging
+import math
 import os
 import threading
 import time
@@ -18,6 +19,8 @@ from .oauth import callback_code
 from .rate_limit import RequestPacer, retry_after_seconds
 from .volume_baseline import baseline_key
 
+# IV readings at or above this (percentage points) are placeholders, not real values.
+MAX_IMPLIED_VOL = 1000
 LOG = logging.getLogger(__name__)
 AUTH_URL = "https://api.schwabapi.com/v1/oauth/authorize"
 TOKEN_URL = "https://api.schwabapi.com/v1/oauth/token"
@@ -300,6 +303,7 @@ class SchwabClient:
                         last_trade_time=option_time(raw.get("tradeTimeInLong"), self.settings.timezone),
                         last_trade_price=num(raw.get("last")),
                         underlying_prev_close=prev_close,
+                        implied_vol=implied_vol(raw.get("volatility")),
                     ))
         return out
 
@@ -326,6 +330,14 @@ class SchwabClient:
 def quote_last_price(data: dict, symbol: str) -> float | None:
     quote = data.get(symbol, {}).get("quote", {})
     return num(quote.get("lastPrice") or quote.get("mark") or quote.get("closePrice"))
+
+
+def implied_vol(value) -> float | None:
+    """Schwab reports IV in percentage points and uses -999 or NaN when it can't compute one."""
+    iv = num(value)
+    if iv is None or not math.isfinite(iv) or iv <= 0 or iv >= MAX_IMPLIED_VOL:
+        return None
+    return iv
 
 
 def quote_open_interest(data: dict, symbol: str) -> int | None:

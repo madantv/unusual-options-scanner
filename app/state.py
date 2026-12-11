@@ -64,10 +64,12 @@ class RollingState:
             return True
         return self.persisted_baseline(snapshot) is not None
 
-    def volume_delta(self, snapshot: OptionSnapshot, seconds: int = 300) -> int:
+    def window_start(self, snapshot: OptionSnapshot, seconds: int = 300) -> OptionSnapshot | None:
+        """The in-memory snapshot of this contract that starts the window: the latest one at least
+        `seconds` old, else the oldest earlier one. None when there's no earlier snapshot."""
         q = self.snapshots.get(snapshot.contract.option_symbol)
         if not q:
-            return 0
+            return None
         cutoff = snapshot.timestamp.timestamp() - seconds
         baseline = None
         for item in q:
@@ -76,13 +78,27 @@ class RollingState:
             else:
                 break
         if baseline is not None:
-            return max(snapshot.volume - baseline.volume, 0)
-        if len(q) > 1:
-            return max(snapshot.volume - q[0].volume, 0)
+            return baseline
+        return q[0] if len(q) > 1 else None
+
+    def volume_delta(self, snapshot: OptionSnapshot, seconds: int = 300) -> int:
+        start = self.window_start(snapshot, seconds)
+        if start is not None:
+            return max(snapshot.volume - start.volume, 0)
+        if not self.snapshots.get(snapshot.contract.option_symbol):
+            return 0
         persisted = self.persisted_baseline(snapshot)
         if persisted is not None:
             return max(snapshot.volume - persisted[0], 0)
         return 0
+
+    def iv_change(self, snapshot: OptionSnapshot, seconds: int = 300) -> float | None:
+        """Implied volatility change in points over the same window as `volume_delta` (R9). Only
+        in-memory snapshots carry IV, so there's no reading for the first window after a restart."""
+        start = self.window_start(snapshot, seconds)
+        if start is None or start.implied_vol is None or snapshot.implied_vol is None:
+            return None
+        return snapshot.implied_vol - start.implied_vol
 
     def persisted_baseline(self, snapshot: OptionSnapshot) -> tuple[int, datetime] | None:
         raw = self.persisted.get(snapshot.contract.option_symbol)

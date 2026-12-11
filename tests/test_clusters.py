@@ -107,7 +107,7 @@ class ScannerTests(unittest.TestCase):
         scanner = Scanner.__new__(Scanner)
         scanner.settings = Settings(core_universe={"NVDA"}, cluster_min_contracts=3)
         scanner.data = Mock(option_snapshots=Mock(return_value=[a.snapshot for a in alerts]))
-        scanner.rolling = Mock(has_history=Mock(return_value=True), volume_delta=Mock(return_value=500))
+        scanner.rolling = Mock(has_history=Mock(return_value=True), volume_delta=Mock(return_value=500), iv_change=Mock(return_value=None))
         scanner.daily_report = Mock()
         scanner.deduper = AlertDeduper(os.path.join(self.tmp.name, "state.json"))
         scanner.discord = Mock(send_group=Mock(return_value=True))

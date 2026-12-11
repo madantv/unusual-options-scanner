@@ -198,6 +198,16 @@ Can't be real-time, but it is the strongest after-the-fact confirmation availabl
 - R9.3 An IV rise of ≥ 2 points together with a volume burst adds 1 point and shows on the card
   ("IV +3.1").
 
+*(Done.)* Notes:
+- `volatility` from the chain is stored as `OptionSnapshot.implied_vol`; Schwab's placeholders
+  (-999, NaN, 0, ≥ 1000) become None.
+- The change uses the same window snapshot as the 5-minute volume delta. IV isn't persisted, so
+  there's no reading for the first window after a restart.
+- "Volume burst" means the 5-minute delta reached the contract's acceleration threshold.
+- 0DTE is excluded: its IV moves several points in minutes without any flow.
+- The card shows the change whenever it's known (rises and falls); the log records `implied_vol`
+  and `iv_change`. Threshold: `UOA_IV_RISE_MIN` (2.0).
+
 ### R10 (P2): Catalyst tags
 
 - R10.1 Load an earnings calendar once a day (source to be chosen; free options exist).

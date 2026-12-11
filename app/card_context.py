@@ -1,6 +1,6 @@
 """Card context line (R7): one line of where the contract sits and how the flow looks.
 
-e.g. "4.2% OTM · Δ +0.32 · AAPL -1.8% today · 🟢 bought at ask (est.) · 3.4× normal"
+e.g. "4.2% OTM · Δ +0.32 · IV +3.1 · AAPL -1.8% today · 🟢 bought at ask (est.) · 3.4× normal"
 Each part is left out when its data is missing. For a cluster the line describes its lead contract.
 """
 from .models import Alert, OptionSide, OptionSnapshot
@@ -42,6 +42,7 @@ def context_line(alert: Alert) -> str:
     parts = [
         moneyness(snapshot),
         delta_text(snapshot),
+        None if alert.iv_change is None else f"IV {alert.iv_change:+.1f}",
         underlying_move(snapshot),
         side_label(alert.trade_side) or None,
         None if alert.rel_volume is None else rel_volume_label(alert.rel_volume),

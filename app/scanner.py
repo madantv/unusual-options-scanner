@@ -116,7 +116,8 @@ class Scanner:
                 continue
             delta = self.rolling.volume_delta(snap, 300)
             rel_volume = rel_volumes.get(baseline_key(snap.contract.symbol, snap.contract.side.value))
-            alert = evaluate_contract(snap, delta, self.settings.thresholds_for(snap.contract.symbol), rel_volume)
+            alert = evaluate_contract(snap, delta, self.settings.thresholds_for(snap.contract.symbol), rel_volume,
+                                      self.rolling.iv_change(snap, 300))
             if not alert:
                 continue
             if alert.filter_reason:

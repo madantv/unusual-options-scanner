@@ -24,7 +24,7 @@ class CardPremiumFloorTests(unittest.TestCase):
             contract = OptionContract(symbol, f"{symbol}261028C00100000", date(2026, 10, 28), 100, OptionSide.CALL, 0)
             snapshots.append(OptionSnapshot(contract, 5_000, 1, mark, 100, now))
         scanner.data = Mock(option_snapshots=Mock(return_value=snapshots))
-        scanner.rolling = Mock(has_history=Mock(return_value=True), volume_delta=Mock(return_value=1_000))
+        scanner.rolling = Mock(has_history=Mock(return_value=True), volume_delta=Mock(return_value=1_000), iv_change=Mock(return_value=None))
         scanner.daily_report = Mock()
         scanner.deduper = Mock(should_send_contract=Mock(return_value=True), should_send_ticker=Mock(return_value=True))
         scanner.discord = Mock(send_group=Mock(return_value=True))

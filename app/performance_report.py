@@ -15,7 +15,7 @@ from datetime import date, datetime, time
 from statistics import median
 
 from .models import format_strike
-from .outcomes import MISSED, AlertLog
+from .outcomes import FILTERED_ROUTE, MISSED, AlertLog
 
 CONTRACT_MULTIPLIER = 100
 STAKE_PER_SIGNAL = 1_000  # dollars, for the "equal stake" P&L line
@@ -56,10 +56,14 @@ def signal_result(record: dict, horizon: str = "close") -> dict | None:
     }
 
 
-def signals_for_day(records: list[dict], day: date) -> list[dict]:
-    """First alert per contract on `day`; later repeats of the same contract aren't new signals."""
+
+def signals_for_day(records: list[dict], day: date, filtered: bool = False) -> list[dict]:
+    """First alert per contract on `day`; later repeats of the same contract aren't new signals.
+    Sent signals by default; filtered=True returns the ones the false-signal filters held back."""
     seen, signals = set(), []
     for record in sorted(records, key=lambda r: r["sent_at"]):
+        if (record.get("route") == FILTERED_ROUTE) != filtered:
+            continue
         if datetime.fromisoformat(record["sent_at"]).date() != day or record["option_symbol"] in seen:
             continue
         seen.add(record["option_symbol"])
@@ -109,7 +113,8 @@ def scorecard(records: list[dict], day: date) -> dict:
     close = [r for r in (signal_result(s, "close") for s in signals) if r]
     hour = [r for r in (signal_result(s, "1h") for s in signals) if r]
     ranked = sorted(close, key=lambda r: r["return_pct"], reverse=True)
-    return {"signals": len(signals), "close": close, "hour": hour,
+    filtered = [r for r in (signal_result(s, "close") for s in signals_for_day(records, day, filtered=True)) if r]
+    return {"signals": len(signals), "close": close, "hour": hour, "filtered": filtered,
             "best": ranked[:TOP_N], "worst": ranked[::-1][:TOP_N]}
 
 
@@ -120,6 +125,8 @@ def payload(records: list[dict], day: date) -> dict:
     if close_stats["n"]:
         overview += (f"\nP&L, 1 contract each: ${close_stats['pnl_contracts']:+,.0f}"
                      f"\nP&L, ${STAKE_PER_SIGNAL:,} per signal: ${close_stats['pnl_stake']:+,.0f}")
+    if card["filtered"]:
+        overview += f"\nFiltered out (not sent), at close: {summary_line(summarize(card['filtered']))}"
     unmeasured = card["signals"] - close_stats["n"]
     if unmeasured:
         overview += f"\nNot measured (no quote): {unmeasured}"

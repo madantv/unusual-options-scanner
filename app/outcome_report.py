@@ -8,7 +8,7 @@ import sys
 from collections import defaultdict
 from statistics import median
 
-from .outcomes import HORIZONS, MISSED, AlertLog
+from .outcomes import FILTERED_ROUTE, HORIZONS, MISSED, AlertLog
 
 GROUPINGS = ("severity", "group", "dte_bucket", "side", "trade_side")
 # Moves smaller than this (in %) are noise for that horizon and count as neither hit nor miss.
@@ -90,12 +90,19 @@ def format_rows(title: str, rows: list[dict]) -> str:
 
 
 def report(records: list[dict]) -> str:
-    sections = [f"{len(records)} alerts logged. Median move is signed toward the alert's side."]
+    """Sent alerts by each grouping; then every logged alert by route, so 'filtered' (held back by
+    the false-signal filters) can be compared with what was sent."""
+    sent = [record for record in records if record.get("route") != FILTERED_ROUTE]
+    sections = [f"{len(sent)} alerts sent, {len(records) - len(sent)} filtered. "
+                "Median move is signed toward the alert's side."]
     for horizon in HORIZONS:
         for grouping in GROUPINGS:
-            rows = summarize(records, horizon, grouping)
+            rows = summarize(sent, horizon, grouping)
             if rows:
                 sections.append(format_rows(f"[{horizon}] by {grouping}", rows))
+        rows = summarize(records, horizon, "route")
+        if rows:
+            sections.append(format_rows(f"[{horizon}] by route (incl. filtered)", rows))
     return "\n\n".join(sections)
 
 

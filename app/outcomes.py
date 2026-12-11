@@ -14,6 +14,8 @@ MARKET_CLOSE = time(16, 0)
 MAX_FILL_LATENESS = timedelta(minutes=20)
 HORIZONS = ("1h", "close", "1d", "5d")
 MISSED = "missed"
+# Route recorded for signals the false-signal filters held back instead of sending.
+FILTERED_ROUTE = "filtered"
 # Schwab quotes cash indexes under a $ prefix.
 INDEX_QUOTE_SYMBOLS = {"SPX": "$SPX", "NDX": "$NDX", "VIX": "$VIX", "XSP": "$XSP"}
 
@@ -36,6 +38,7 @@ def alert_record(alert: Alert, route: str, sent_at: datetime) -> dict:
         "alert_type": alert.alert_type,
         "long_dated_whale": alert.long_dated_whale,
         "trade_side": alert.trade_side.value,
+        "filter_reason": alert.filter_reason,
         "estimated_premium": alert.estimated_premium,
         "volume_delta_5m": alert.volume_delta_5m,
         "vol_oi": snap.vol_oi,

@@ -93,6 +93,7 @@ class Alert:
     grouped_contracts: list[OptionSnapshot] = field(default_factory=list)
     long_dated_whale: bool = False
     trade_side: TradeSide = TradeSide.UNKNOWN
+    filter_reason: str = ""  # set when the flow looks like a false signal; such alerts are logged, never sent
 
     def premium_tier(self) -> str:
         if self.estimated_premium >= 2_000_000:

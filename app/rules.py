@@ -1,6 +1,7 @@
 from .config import Thresholds
 from .metrics import estimated_premium
-from .models import Alert, OptionSide, OptionSnapshot, Severity
+from .models import Alert, OptionSide, OptionSnapshot, Severity, TradeSide
+from .trade_side import BUYER_SIDES, classify_trade_side
 
 
 def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds: Thresholds) -> Alert | None:
@@ -8,7 +9,10 @@ def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds
     min_delta = thresholds.min_5m_volume_increase_0dte if snapshot.contract.dte == 0 else thresholds.min_5m_volume_increase
     premium = estimated_premium(snapshot, volume_delta_5m)
     ratio = snapshot.vol_oi
-    long_dated_whale = is_long_dated_whale(snapshot, premium, ratio, thresholds)
+    trade_side = classify_trade_side(snapshot)
+    # With UOA_REQUIRE_AGGRESSOR, flow not seen bought can't be a whale or EXTREME.
+    capped = thresholds.require_aggressor and trade_side not in BUYER_SIDES
+    long_dated_whale = is_long_dated_whale(snapshot, premium, ratio, thresholds) and not capped
     long_dte = snapshot.contract.dte > 7
     score = 0
     reasons = []
@@ -57,6 +61,12 @@ def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds
     if snapshot.open_interest == 0 and snapshot.volume >= min_volume * 2:
         score += 1
         reasons.append("high volume on zero reported open interest")
+    if trade_side == TradeSide.BUY:
+        score += 1
+        reasons.append("last print at or above the ask")
+    elif trade_side == TradeSide.SELL:
+        score -= 1
+        reasons.append("last print at or below the bid")
 
     if long_dte and not (has_long_dte_signal(snapshot, premium, ratio, thresholds) or long_dated_whale):
         return None
@@ -68,7 +78,10 @@ def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds
     severity = severity_for(score, premium, ratio, thresholds)
     if long_dated_whale and severity in (Severity.WATCH, Severity.UNUSUAL):
         severity = Severity.HIGH
-    return Alert("contract", severity, title, snapshot, reasons, volume_delta_5m, premium, long_dated_whale=long_dated_whale)
+    if capped and severity == Severity.EXTREME:
+        severity = Severity.HIGH
+    return Alert("contract", severity, title, snapshot, reasons, volume_delta_5m, premium,
+                 long_dated_whale=long_dated_whale, trade_side=trade_side)
 
 
 def is_long_dated_whale(snapshot: OptionSnapshot, premium: float, ratio: float | None, thresholds: Thresholds) -> bool:

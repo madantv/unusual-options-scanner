@@ -17,6 +17,14 @@ class OptionSide(str, Enum):
     PUT = "PUT"
 
 
+class TradeSide(str, Enum):
+    BUY = "BUY"
+    LEAN_BUY = "LEAN_BUY"
+    LEAN_SELL = "LEAN_SELL"
+    SELL = "SELL"
+    UNKNOWN = "UNKNOWN"
+
+
 class Severity(str, Enum):
     WATCH = "WATCH"
     UNUSUAL = "UNUSUAL"
@@ -84,6 +92,7 @@ class Alert:
     estimated_premium: float = 0
     grouped_contracts: list[OptionSnapshot] = field(default_factory=list)
     long_dated_whale: bool = False
+    trade_side: TradeSide = TradeSide.UNKNOWN
 
     def premium_tier(self) -> str:
         if self.estimated_premium >= 2_000_000:

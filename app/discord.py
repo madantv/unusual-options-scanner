@@ -3,6 +3,7 @@ import time
 
 from .models import Alert, OptionSide, format_strike
 from .pricing import spxw_price_context
+from .trade_side import side_label
 
 LOG = logging.getLogger(__name__)
 
@@ -81,6 +82,8 @@ class DiscordNotifier:
             ]
         if alert.alert_type == "contract":
             fields.append({"name": "Estimated Activity", "value": f"${alert.estimated_premium:,.0f}", "inline": True})
+            if side_label(alert.trade_side):
+                fields.append({"name": "Trade Side", "value": side_label(alert.trade_side), "inline": True})
         fields.append({"name": "ToS Symbol", "value": tos_symbols(alert), "inline": False})
         if snap.contract.symbol == "SPX":
             fields.append({"name": "SPXW Price Context", "value": spxw_price_context(snap), "inline": False})
@@ -125,6 +128,8 @@ class DiscordNotifier:
                 oi = snap.open_interest
                 ratio = snap.vol_oi
                 detail = f"{format_strike(contract.strike)}{'C' if side == 'CALL' else 'P'} · {contract.dte} DTE · Est. ${alert.estimated_premium:,.0f}"
+                if side_label(alert.trade_side):
+                    detail += f" · {side_label(alert.trade_side)}"
             ratio_text = "n/a" if ratio is None else f"{ratio:.2f}x"
             whale_label = " · LONG-DATED" if alert.long_dated_whale else ""
             underlying_label = "Index" if contract.symbol == "SPX" else "Stock"

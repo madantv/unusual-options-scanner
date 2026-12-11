@@ -5,12 +5,12 @@ from datetime import date, datetime, timedelta
 from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfo
 
-from app.aggregation import ticker_level_alerts
+from app.aggregation import cluster_alerts
 from app.config import Settings, Thresholds, load_settings
 from app.discord import DiscordNotifier
 from app.daily_report import DailyOptionsReport
 from app.metrics import estimated_premium, volume_oi_ratio
-from app.models import OptionContract, OptionSide, OptionSnapshot, Severity
+from app.models import Alert, OptionContract, OptionSide, OptionSnapshot, Severity
 from app.rules import evaluate_contract
 from app.scanner import Scanner, select_alerts, strongest_distinct_tickers, ticker_dedupe_key
 from app.schwab import SchwabClient
@@ -412,14 +412,17 @@ class ScannerUnitTests(unittest.TestCase):
             self.assertIn("45DTE", field["value"])
 
     def test_ticker_level_aggregation_and_clustering(self):
-        alerts = ticker_level_alerts([snap(strike=190), snap(strike=192.5), snap(strike=195), snap(strike=240)], Settings(cluster_min_contracts=3))
+        contracts = [Alert("contract", Severity.HIGH, "x", snap(strike=k), [], 500, 200_000) for k in (190, 192.5, 195, 240)]
+        alerts, singles = cluster_alerts(contracts, Settings(cluster_min_contracts=3))
         self.assertEqual(len(alerts), 1)
+        self.assertEqual([a.snapshot.contract.strike for a in singles], [240])
         self.assertEqual(len(alerts[0].grouped_contracts), 3)
         payload = DiscordNotifier("").payload(alerts[0])
         names = {field["name"] for field in payload["embeds"][0]["fields"]}
         self.assertIn("Strike Range", names)
         self.assertNotIn("Nearby Strikes", names)
         self.assertNotIn("Estimated Activity", names)
+        self.assertIn("Combined Est. Activity", names)
 
     def test_contract_payload_hides_five_minute_volume(self):
         alert = evaluate_contract(snap(volume=6482, oi=903, mark=2.5), 2141, Thresholds())

@@ -4,6 +4,7 @@ import time
 from datetime import datetime, time as clock_time
 from zoneinfo import ZoneInfo
 
+from .aggregation import cluster_alerts
 from .config import Settings
 from .daily_report import DailyOptionsReport
 from .discord import DiscordNotifier
@@ -94,7 +95,7 @@ class Scanner:
             time.sleep(1 if self.settings.mode == "mock" else self.settings.poll_seconds)
 
     def run_once(self) -> None:
-        candidates = []
+        candidates, qualified = [], []
         snapshots = self.data.option_snapshots(self.settings.active_universe)
         for snap in snapshots:
             has_history = self.rolling.has_history(snap)
@@ -109,13 +110,20 @@ class Scanner:
                 self.log_filtered(alert)
                 continue
             self.daily_report.record(alert)
-            if alert.estimated_premium <= max(150_000, self.settings.min_card_premium):
-                continue
-            cooldown = self.settings.thresholds_for(snap.contract.symbol).contract_cooldown_seconds
-            if self.deduper.should_send_contract(alert, cooldown):
-                candidates.append(alert)
+            qualified.append(alert)
         if snapshots:
             self.rolling.save()
+        clustered, singles = cluster_alerts(qualified, self.settings)
+        card_floor = max(150_000, self.settings.min_card_premium)
+        # A cluster is judged on its combined premium and gated only by the ticker cooldown below,
+        # so members already sent on their own don't shrink it.
+        candidates.extend(alert for alert in clustered if alert.estimated_premium > card_floor)
+        for alert in singles:
+            if alert.estimated_premium <= card_floor:
+                continue
+            cooldown = self.settings.thresholds_for(alert.snapshot.contract.symbol).contract_cooldown_seconds
+            if self.deduper.should_send_contract(alert, cooldown):
+                candidates.append(alert)
         now_ts = time.time()
         eligible = [
             alert for alert in candidates
@@ -138,6 +146,8 @@ class Scanner:
                         self.deduper.mark_ticker(ticker_dedupe_key(alert), now_ts)
                         if alert.alert_type == "contract":
                             self.deduper.mark_contract(alert)
+                        for member in alert.members:
+                            self.deduper.mark_contract(member)
         LOG.info(
             "scan complete option_snapshots=%s qualified=%s eligible=%s eligible_directions=%s selected=%s omitted_directions=%s",
             len(snapshots),

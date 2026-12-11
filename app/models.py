@@ -95,6 +95,7 @@ class Alert:
     trade_side: TradeSide = TradeSide.UNKNOWN
     filter_reason: str = ""  # set when the flow looks like a false signal; such alerts are logged, never sent
     premium_tier: str = "none"  # from the ticker group's UOA_PREMIUM_* thresholds; set by evaluate_contract
+    members: list["Alert"] = field(default_factory=list)  # contract alerts combined into a cluster (R5)
 
     def vol_oi_tier(self) -> str:
         ratio = self.snapshot.vol_oi

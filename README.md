@@ -46,7 +46,7 @@ This is not the old stock scanner and does not import it at runtime. Schwab auth
 - Detects unusual volume, Vol/OI, large estimated premium, and 5-minute acceleration
 - Scans SPXW contracts through Schwab's `$SPX` chain. SPXW uses the existing SPY/QQQ index-flow thresholds and appears as a separate root in alerts and reports. SPX standard-expiration contracts are excluded. SPXW alerts show an approximate contract price from a fresh bid/ask midpoint; a trade reported within five minutes is shown separately, or used as a fallback when the quote is stale. Times and bid/ask are included when available. This is price context, not a confirmed buyer fill.
 - Lets 30DTE-60DTE whale flow through when premium/Vol-OI is meaningful
-- Ranks individual contracts without emitting multi-strike cluster alerts
+- Combines nearby strikes on one ticker and side that qualify in the same scan into one multi-strike cluster card (`UOA_CLUSTER_MIN_CONTRACTS`, `UOA_CLUSTER_MAX_STRIKE_GAP_PCT`, expiries within 14 days). Clusters mixing bought and sold legs are treated as spreads and sent as single contracts. Labelled (est.): a chain snapshot can't see true exchange sweeps
 - Suppresses duplicate alerts with cooldown and escalation rules
 - Warms up on the first snapshot, ranks candidates, and sends at most three distinct tickers per cycle
 - Compresses grouped strikes into one summary and applies a 15-minute ticker-wide cooldown

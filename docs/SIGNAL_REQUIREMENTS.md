@@ -1,0 +1,173 @@
+# Signal Quality Requirements
+
+Status: proposed · Date: 2026-12-10 · Owner: scanner
+
+## 1. Background
+
+On 2026-12-10 the scanner sent 557 contract cards between 08:00 and 12:00 local, about 2 a minute.
+Of 795 qualifying contracts, 60% were EXTREME and 477 were estimated at $1M or more. Long-dated
+(21–60 DTE) "whales" passed the $1M cutoff 249 times, and whales skip the cooldowns and the
+per-cycle limit.
+
+The `.env` thresholds were tightened the same day (backup: `data/live/env-backup-2026-12-10`).
+`.env` alone can't fix the root cause, which is that the premium estimate
+
+```
+estimated_premium = mark × volume_delta_5m × 100
+```
+
+counts contracts traded. It can't tell who traded, which side they were on, or whether the trade
+opened a position. The requirements below add those dimensions.
+
+## 2. Goals
+
+- G1: Fewer, more meaningful alerts. Target 20–60 cards a day across all channels.
+- G2: Severity labels that mean something. EXTREME should be under 10% of cards.
+- G3: Every card carries enough context to judge it without opening a chart.
+- G4: Thresholds tuned from measured outcomes, not guesses.
+
+Non-goals: trade execution, buy/sell recommendations, paid data feeds such as OPRA tick data.
+
+## 3. Requirements
+
+Priorities: **P0** = do first, biggest reliability gain; **P1** = next; **P2** = nice to have.
+
+### R1 (P0): Alert outcome tracking
+
+Every other requirement needs evidence, so this one comes first.
+
+- R1.1 Persist each sent alert to `data/live/alert_log.jsonl`: alert id, time, OSI symbol, ticker,
+  side, strike, expiry, DTE, severity, score, estimated premium, vol/OI, underlying price, route
+  (main or 0dte).
+- R1.2 A daily job fills in the underlying's price at +1h, close, +1 day and +5 days, plus the
+  option mark at the same points.
+- R1.3 A report (CLI or Discord) shows hit rate and median move, grouped by severity, ticker group
+  (single / index / mega ETF), DTE bucket and side. "Hit" means the underlying moved in the
+  direction the side implies (calls up, puts down).
+- R1.4 Bought/sold inference (R2) is recorded once it exists, so its value can be measured.
+
+Acceptance: after 10 trading days the report can answer "is EXTREME more predictive than MAJOR?"
+
+### R2 (P0): Trade side inference (bought vs sold)
+
+- R2.1 For each snapshot, classify the latest trade from `last_trade_price` against `bid`/`ask`
+  (already parsed in `app/schwab.py`):
+  - at or above ask → `BUY`
+  - at or below bid → `SELL`
+  - above the midpoint → `LEAN_BUY`; below → `LEAN_SELL`
+  - missing or stale quote → `UNKNOWN`
+- R2.2 A trade is stale when `last_trade_time` is older than the scan interval; then the side is
+  `UNKNOWN`.
+- R2.3 Cards show the side ("🟢 at ask" / "🔴 at bid").
+- R2.4 New setting `UOA_REQUIRE_AGGRESSOR` (default off). When on, only `BUY` / `LEAN_BUY` flow
+  can reach WHALE or EXTREME.
+- R2.5 Scoring: `BUY` adds 1 point; `SELL` subtracts 1.
+
+Limitation: chain snapshots show only the last print, not every trade in the 5-minute window.
+The side is an estimate and must be labelled as one.
+
+### R3 (P0): Long-dated whales need unusualness
+
+- R3.1 A long-dated whale must also have vol/OI ≥ `UOA_LONG_DTE_WHALE_MIN_VOL_OI` (default 1.0).
+- R3.2 At most `UOA_MAX_WHALES_PER_CYCLE` (default 3) whale cards per cycle, highest premium first.
+- R3.3 Whales still honour the contract cooldown (they currently skip it).
+
+Evidence: 79 of 97 long-dated contracts at $5M+ on 2026-12-10 had vol/OI ≥ 1.
+
+### R4 (P1): Make premium tiers consistent
+
+- R4.1 `Alert.premium_tier()` in `app/models.py` hardcodes 100K / 500K / 1M / 2M, which
+  `app/state.py` uses for re-alert escalation. Read the tiers from `Settings` instead so they
+  match the `UOA_PREMIUM_*` values in `.env`.
+
+Small fix; can ship alongside R3.
+
+### R5 (P1): Sweep and cluster detection
+
+- R5.1 Group same-ticker, same-side snapshots in one cycle whose strikes fall within
+  `UOA_CLUSTER_MAX_STRIKE_GAP_PCT` and whose expiries are within 14 days of each other.
+- R5.2 When a group has ≥ `UOA_CLUSTER_MIN_CONTRACTS` contracts, send one "sweep" card with total
+  premium and the strike range, instead of separate contract cards.
+- R5.3 Reuse `ticker_level_alerts` / `clusters` in `app/aggregation.py`, which exist and are
+  tested but are not called by the scanner. Both settings above are already defined.
+
+### R6 (P1): Volume against its own normal
+
+- R6.1 Store each ticker's total daily option volume (calls and puts separately) for the last 20
+  trading days.
+- R6.2 Add a `rel_volume` factor: today's volume so far ÷ the 20-day average, scaled for time of day.
+- R6.3 `rel_volume ≥ 3` adds 1 point; show it on the card ("3.4× normal").
+
+This separates "busy for NVDA" from "busy for anyone".
+
+### R7 (P1): Card context line
+
+Each card gets one line:
+
+- distance from spot to strike (`+4.2% OTM`)
+- delta (already parsed)
+- underlying's move today (`AAPL −1.8%`)
+- trade side (R2) and relative volume (R6), when available
+
+### R8 (P2): Next-day open interest confirmation
+
+- R8.1 At 09:00 local, fetch OI for every contract alerted the previous session.
+- R8.2 Post a follow-up when OI rose by ≥ 50% of the alerted volume:
+  "NVDA 195C: OI +6,200 → opening".
+- R8.3 Record the result in the alert log (R1) as `opened: true/false`.
+
+Can't be real-time, but it is the strongest after-the-fact confirmation available.
+
+### R9 (P2): Implied volatility change
+
+- R9.1 Parse `volatility` from the Schwab chain into `OptionSnapshot`. It isn't stored today.
+- R9.2 Track the change in IV across the 5-minute window.
+- R9.3 An IV rise of ≥ 2 points together with a volume burst adds 1 point and shows on the card
+  ("IV +3.1").
+
+### R10 (P2): Catalyst tags
+
+- R10.1 Load an earnings calendar once a day (source to be chosen; free options exist).
+- R10.2 Tag cards when earnings fall before expiry: "📅 earnings in 3d".
+- R10.3 Optionally score flow ahead of a known catalyst higher; decide after R1 data.
+
+### R11 (P2): Put/call ratio shift
+
+- R11.1 Per ticker, compare the session put/call volume ratio with its 20-day average (needs R6
+  storage).
+- R11.2 Post a ticker-level card when the ratio moves ≥ 2 standard deviations.
+
+## 4. Settings summary
+
+| Setting | Req | Default |
+|---|---|---|
+| `UOA_REQUIRE_AGGRESSOR` | R2.4 | `false` |
+| `UOA_LONG_DTE_WHALE_MIN_VOL_OI` | R3.1 | `1.0` |
+| `UOA_MAX_WHALES_PER_CYCLE` | R3.2 | `3` |
+| `UOA_CLUSTER_MAX_STRIKE_GAP_PCT` | R5.1 | existing |
+| `UOA_CLUSTER_MIN_CONTRACTS` | R5.2 | existing |
+| `UOA_MIN_REL_VOLUME` | R6.3 | `3.0` |
+| `UOA_IV_JUMP_POINTS` | R9.3 | `2.0` |
+
+New settings go in `app/config.py`, `.env.example` and the README, in the same change.
+
+## 5. Constraints
+
+- Schwab market data allows about 120 requests a minute; `RequestPacer` spaces requests 0.5 s
+  apart. R8 and R10 add requests and must run outside market hours or reuse chain data.
+- No extra paid data feeds.
+- Every requirement ships with unit tests and keeps the existing suite green.
+
+## 6. Suggested order
+
+1. R1 outcome tracking (starts collecting evidence immediately)
+2. R3 + R4 whale rules and tier fix
+3. R2 trade side
+4. R7 context line, then R5 sweeps, then R6 relative volume
+5. R8–R11, guided by what R1 shows
+
+## 7. Open questions
+
+- Should SELL-side flow be dropped or shown in a separate channel?
+- Which earnings calendar source (R10)?
+- Should the follow-up posts (R8) go to the same channel as the original alert?

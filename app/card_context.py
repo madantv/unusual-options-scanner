@@ -3,7 +3,7 @@
 e.g. "4.2% OTM · Δ +0.32 · IV +3.1 · AAPL -1.8% today · 🟢 bought at ask (est.) · 3.4× normal"
 Each part is left out when its data is missing. For a cluster the line describes its lead contract.
 """
-from .models import Alert, OptionSide, OptionSnapshot
+from .models import Alert, OptionSide, OptionSnapshot, format_strike
 from .trade_side import side_label
 
 # Strikes within 0.1% of spot read as at the money.
@@ -35,6 +35,19 @@ def underlying_move(snapshot: OptionSnapshot) -> str | None:
 def rel_volume_label(rel_volume: float) -> str:
     """e.g. '3.4× normal': the ticker's same-side volume against its own normal by this time of day."""
     return f"{rel_volume:.1f}× normal"
+
+
+def quote_line(alert: Alert) -> str | None:
+    """'💵 Bid $2.00 / Ask $2.10 · spread 5%' for the alert's contract (a cluster's lead strike).
+    None for SPX, whose SPXW price context already shows a fresh quote, or when either side is missing."""
+    snapshot = alert.snapshot
+    contract = snapshot.contract
+    bid, ask = snapshot.bid, snapshot.ask
+    if contract.symbol == "SPX" or bid is None or ask is None or bid < 0 or ask <= 0 or ask < bid:
+        return None
+    midpoint = (bid + ask) / 2
+    lead = f"lead {format_strike(contract.strike)}{'C' if contract.side == OptionSide.CALL else 'P'}: " if alert.members else ""
+    return f"💵 {lead}Bid ${bid:.2f} / Ask ${ask:.2f} · spread {(ask - bid) / midpoint * 100:.0f}%"
 
 
 def context_line(alert: Alert) -> str:

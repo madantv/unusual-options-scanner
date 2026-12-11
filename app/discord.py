@@ -1,7 +1,7 @@
 import logging
 import time
 
-from .card_context import context_line
+from .card_context import context_line, quote_line
 from .models import Alert, OptionSide, format_strike
 from .pricing import spxw_price_context
 
@@ -107,6 +107,8 @@ class DiscordNotifier:
             ]
         if alert.alert_type == "contract":
             fields.append({"name": "Estimated Activity", "value": f"${alert.estimated_premium:,.0f}", "inline": True})
+        if quote_line(alert):
+            fields.append({"name": "Bid / Ask", "value": quote_line(alert), "inline": False})
         if context_line(alert):
             fields.append({"name": "Context", "value": context_line(alert), "inline": False})
         fields.append({"name": "ToS Symbol", "value": tos_symbols(alert), "inline": False})
@@ -161,9 +163,11 @@ class DiscordNotifier:
             root_label = f"{contract_root} " if contract.symbol == "SPX" else ""
             price_line = f"\n{spxw_price_context(snap)}" if contract.symbol == "SPX" else ""
             context = f"{context_line(alert)}\n" if context_line(alert) else ""
+            quote = f"{quote_line(alert)}\n" if quote_line(alert) else ""
             sections.append(
                 f"**{marker}{side_marker} {contract.symbol} {side} · {alert.severity.value}{whale_label}**\n"
                 f"{root_label}{detail}\n"
+                f"{quote}"
                 f"{context}"
                 f"Vol {volume:,} / OI {oi:,} · {ratio_text} · {underlying_label} {spot}{price_line}\n"
                 f"ToS {tos_symbols(alert)}"

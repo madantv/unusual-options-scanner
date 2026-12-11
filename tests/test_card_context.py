@@ -4,7 +4,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from app.aggregation import cluster_alerts
-from app.card_context import context_line, moneyness, underlying_move
+from app.card_context import context_line, moneyness, quote_line, underlying_move
 from app.config import Settings
 from app.discord import DiscordNotifier
 from app.models import Alert, OptionContract, OptionSide, OptionSnapshot, Severity, TradeSide
@@ -65,6 +65,34 @@ class LineTests(unittest.TestCase):
         members[2] = Alert("contract", Severity.HIGH, "x", snap(strike=210), [], 500, 900_000)
         cluster = cluster_alerts(members, Settings(cluster_min_contracts=3))[0][0]
         self.assertTrue(context_line(cluster).startswith("5.0% OTM"))
+
+
+class QuoteTests(unittest.TestCase):
+    def quoted(self, bid, ask, symbol="AAPL", strike=210.0):
+        base = snap(strike=strike, symbol=symbol)
+        return OptionSnapshot(base.contract, 5000, 500, 2.05, 200.0, NOW, bid=bid, ask=ask, delta=0.32)
+
+    def test_bid_ask_and_spread(self):
+        self.assertEqual(quote_line(alert(self.quoted(2.0, 2.1))), "💵 Bid $2.00 / Ask $2.10 · spread 5%")
+
+    def test_missing_crossed_or_spx_quotes_are_left_out(self):
+        for bid, ask, symbol in ((None, 2.1, "AAPL"), (2.0, None, "AAPL"), (2.2, 2.1, "AAPL"), (0, 0, "AAPL"),
+                                 (2.0, 2.1, "SPX")):
+            with self.subTest(bid=bid, ask=ask, symbol=symbol):
+                self.assertIsNone(quote_line(alert(self.quoted(bid, ask, symbol))))
+
+    def test_shown_on_both_card_formats(self):
+        a = alert(self.quoted(2.0, 2.1))
+        notifier = DiscordNotifier("")
+        self.assertIn("💵 Bid $2.00 / Ask $2.10", notifier.group_payload([a])["embeds"][0]["description"])
+        fields = {f["name"]: f["value"] for f in notifier.payload(a)["embeds"][0]["fields"]}
+        self.assertEqual(fields["Bid / Ask"], "💵 Bid $2.00 / Ask $2.10 · spread 5%")
+
+    def test_cluster_names_its_lead_strike(self):
+        members = [alert(self.quoted(2.0, 2.1, strike=k)) for k in (205, 207.5, 210)]
+        members[2] = Alert("contract", Severity.HIGH, "x", self.quoted(3.0, 3.2, strike=210), [], 500, 900_000)
+        cluster = cluster_alerts(members, Settings(cluster_min_contracts=3))[0][0]
+        self.assertEqual(quote_line(cluster), "💵 lead 210C: Bid $3.00 / Ask $3.20 · spread 6%")
 
 
 class ChainTests(unittest.TestCase):

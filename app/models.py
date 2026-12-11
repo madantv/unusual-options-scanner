@@ -94,17 +94,7 @@ class Alert:
     long_dated_whale: bool = False
     trade_side: TradeSide = TradeSide.UNKNOWN
     filter_reason: str = ""  # set when the flow looks like a false signal; such alerts are logged, never sent
-
-    def premium_tier(self) -> str:
-        if self.estimated_premium >= 2_000_000:
-            return "extreme"
-        if self.estimated_premium >= 1_000_000:
-            return "whale"
-        if self.estimated_premium >= 500_000:
-            return "major"
-        if self.estimated_premium >= 100_000:
-            return "large"
-        return "none"
+    premium_tier: str = "none"  # from the ticker group's UOA_PREMIUM_* thresholds; set by evaluate_contract
 
     def vol_oi_tier(self) -> str:
         ratio = self.snapshot.vol_oi

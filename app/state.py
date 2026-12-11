@@ -4,6 +4,7 @@ from collections import defaultdict, deque
 from dataclasses import asdict, dataclass
 from datetime import datetime
 
+from .config import premium_tier_rank
 from .models import Alert, OptionSnapshot, Severity
 
 
@@ -137,7 +138,7 @@ class AlertDeduper:
             return True
         if alert.snapshot.volume >= max(last.volume * 1.5, last.volume + 1000):
             return True
-        if alert.premium_tier() != last.premium_tier and alert.estimated_premium > premium_floor(last.premium_tier):
+        if premium_tier_rank(alert.premium_tier) > premium_tier_rank(last.premium_tier):
             return True
         if alert.long_dated_whale and now - last.sent_at >= cooldown_seconds:
             return True
@@ -148,7 +149,7 @@ class AlertDeduper:
             alert.snapshot.timestamp.timestamp(),
             alert.snapshot.volume,
             alert.severity.value,
-            alert.premium_tier(),
+            alert.premium_tier,
             alert.vol_oi_tier(),
         )
         self.save()
@@ -165,6 +166,3 @@ class AlertDeduper:
 def severity_rank(severity: str) -> int:
     return {Severity.WATCH.value: 1, Severity.UNUSUAL.value: 2, Severity.HIGH.value: 3, Severity.EXTREME.value: 4}.get(severity, 0)
 
-
-def premium_floor(tier: str) -> float:
-    return {"large": 100_000, "major": 500_000, "whale": 1_000_000, "extreme": 2_000_000}.get(tier, 0)

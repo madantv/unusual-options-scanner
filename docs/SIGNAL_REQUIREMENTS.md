@@ -229,6 +229,14 @@ Can't be real-time, but it is the strongest after-the-fact confirmation availabl
   storage).
 - R11.2 Post a ticker-level card when the ratio moves ≥ 2 standard deviations.
 
+*(Done: `app/put_call.py`.)* Notes:
+- Uses the R6 history (whole-chain call and put volume per complete day). The z-score is on the log
+  of the ratio, since put/call ratios are skewed; the spread has a floor of 0.1 so a ticker with very
+  steady history can't turn a small change into a large score.
+- Needs 10 complete days (uses up to 20), both sides at 2,000+ contracts today, and starts at 10:00 ET.
+- One card per ticker and direction (put-heavy / call-heavy) per day, saved across restarts; posts
+  to the main channel. Settings: `UOA_PUT_CALL_ENABLED`, `UOA_PUT_CALL_MIN_Z`, `UOA_PUT_CALL_MIN_VOLUME`.
+
 ## 4. Settings summary
 
 | Setting | Req | Default |

@@ -18,6 +18,7 @@ from .outcomes import FILTERED_ROUTE, AlertLog, OutcomeTracker, alert_record
 from .pdf_report import report_path, write_report
 from .peak_prices import PeakFiller
 from .performance_report import ScorecardSchedule, payload as scorecard_payload, signals_for_day
+from .put_call import ShiftAlerts, payload as put_call_payload, put_call_shift
 from .rules import evaluate_contract
 from .state import AlertDeduper, RollingState, severity_rank
 from .volume_baseline import VolumeBaseline, baseline_key
@@ -75,6 +76,7 @@ class Scanner:
                                           settings.active_universe, settings.earnings_horizon_days)
                          if settings.mode != "mock" and settings.earnings_enabled else None)
         self.earnings_thread = None
+        self.put_call_alerts = ShiftAlerts(os.path.join(settings.data_dir, "put_call_state.json"))
         self.volume_baseline = VolumeBaseline(os.path.join(settings.data_dir, "ticker_volume_history.json"))
         self.filtered_logged: set[tuple[str, object]] = set()
         self.outcomes = OutcomeTracker(self.alert_log, self.data.quote_prices, self.data.quote_marks) if settings.mode != "mock" else None
@@ -119,7 +121,9 @@ class Scanner:
     def run_once(self) -> None:
         candidates, qualified = [], []
         snapshots = self.data.option_snapshots(self.settings.active_universe)
-        rel_volumes = self.relative_volumes(datetime.now(ZoneInfo(self.settings.timezone)))
+        now = datetime.now(ZoneInfo(self.settings.timezone))
+        rel_volumes = self.relative_volumes(now)
+        self.check_put_call_shifts(now)
         for snap in snapshots:
             has_history = self.rolling.has_history(snap)
             self.rolling.record(snap)
@@ -196,6 +200,26 @@ class Scanner:
             LOG.warning("could not write volume history: %s", exc)
         ratios = {key: self.volume_baseline.rel_volume(key, volume, now) for key, volume in totals.items()}
         return {key: ratio for key, ratio in ratios.items() if ratio is not None}
+
+    def check_put_call_shifts(self, now: datetime) -> None:
+        """Post a ticker card when its put/call ratio is ≥ UOA_PUT_CALL_MIN_Z standard deviations from
+        normal (R11), once per ticker and direction per day. Uses the chain totals R6 already records."""
+        totals = getattr(self.data, "chain_volumes", None)
+        if not self.settings.put_call_enabled or not isinstance(totals, dict):
+            return
+        today = now.date().isoformat()
+        for symbol in sorted({key.split(":")[0] for key in totals}):
+            shift = put_call_shift(self.volume_baseline, symbol, totals.get(f"{symbol}:CALL"),
+                                   totals.get(f"{symbol}:PUT"), now, self.settings.put_call_min_volume)
+            if shift is None or abs(shift.z_score) < self.settings.put_call_min_z:
+                continue
+            if not self.put_call_alerts.is_new(shift, today):
+                continue
+            if self.discord.send_payload(put_call_payload(shift, now), f"put/call shift: {symbol}"):
+                try:
+                    self.put_call_alerts.mark(shift, today)
+                except OSError as exc:
+                    LOG.warning("could not save put/call state: %s", exc)
 
     def log_filtered(self, alert) -> None:
         """Record a filtered card-sized signal once per contract per day, so outcome tracking can show

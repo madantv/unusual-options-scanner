@@ -123,6 +123,9 @@ class Settings:
     pdf_report_enabled: bool = True
     earnings_enabled: bool = True
     earnings_horizon_days: int = 45
+    put_call_enabled: bool = True
+    put_call_min_z: float = 2.0
+    put_call_min_volume: int = 2_000
     oi_check_enabled: bool = True
     oi_check_hour: int = 9
     oi_check_minute: int = 0
@@ -219,6 +222,9 @@ def load_settings() -> Settings:
         pdf_report_enabled=os.getenv("UOA_PDF_REPORT_ENABLED", "true").lower() not in {"0", "false", "no"},
         earnings_enabled=os.getenv("UOA_EARNINGS_ENABLED", "true").lower() not in {"0", "false", "no"},
         earnings_horizon_days=int(os.getenv("UOA_EARNINGS_HORIZON_DAYS", "45")),
+        put_call_enabled=os.getenv("UOA_PUT_CALL_ENABLED", "true").lower() not in {"0", "false", "no"},
+        put_call_min_z=float(os.getenv("UOA_PUT_CALL_MIN_Z", "2.0")),
+        put_call_min_volume=int(os.getenv("UOA_PUT_CALL_MIN_VOLUME", "2000")),
         oi_check_enabled=os.getenv("UOA_OI_CHECK_ENABLED", "true").lower() not in {"0", "false", "no"},
         oi_check_hour=int(os.getenv("UOA_OI_CHECK_HOUR", "9")),
         oi_check_minute=int(os.getenv("UOA_OI_CHECK_MINUTE", "0")),

@@ -1,10 +1,13 @@
 import logging
 import os
+import threading
 import time
+from dataclasses import replace
 from datetime import datetime, time as clock_time
 from zoneinfo import ZoneInfo
 
 from .aggregation import cluster_alerts
+from .catalysts import EarningsCalendar, catalyst_tag
 from .config import Settings
 from .daily_report import DailyOptionsReport
 from .discord import DiscordNotifier
@@ -67,6 +70,10 @@ class Scanner:
             clock_time(settings.daily_report_hour, settings.daily_report_minute),
         )
         self.alert_log = AlertLog(os.path.join(settings.data_dir, "alert_log.jsonl"))
+        self.earnings = (EarningsCalendar(os.path.join(settings.data_dir, "earnings_calendar.json"),
+                                          settings.active_universe, settings.earnings_horizon_days)
+                         if settings.mode != "mock" and settings.earnings_enabled else None)
+        self.earnings_thread = None
         self.volume_baseline = VolumeBaseline(os.path.join(settings.data_dir, "ticker_volume_history.json"))
         self.filtered_logged: set[tuple[str, object]] = set()
         self.outcomes = OutcomeTracker(self.alert_log, self.data.quote_prices, self.data.quote_marks) if settings.mode != "mock" else None
@@ -90,6 +97,8 @@ class Scanner:
             if self.settings.mode != "mock" and self.settings.daily_report_enabled and self.daily_report.is_due(now):
                 if self.discord.send_payload(self.daily_report.payload(now), "daily options flow report"):
                     self.daily_report.mark_sent(now)
+            if self.earnings is not None and self.earnings.is_stale(now.date()):
+                self.refresh_earnings(now)
             if self.outcomes is not None:
                 self.update_outcomes(now)
                 if self.settings.scorecard_enabled and self.scorecard.is_due(now):
@@ -125,7 +134,7 @@ class Scanner:
                 self.log_filtered(alert)
                 continue
             self.daily_report.record(alert)
-            qualified.append(alert)
+            qualified.append(self.with_catalyst(alert))
         if snapshots:
             self.rolling.save()
         clustered, singles = cluster_alerts(qualified, self.settings)
@@ -217,6 +226,28 @@ class Scanner:
                 self.send_pdf_report(records, now)
         except Exception as exc:
             LOG.warning("signal scorecard failed: %s", exc)
+
+    def refresh_earnings(self, now: datetime) -> None:
+        """Once a day, on a background thread: ~30 slow requests shouldn't hold up scanning. Alerts
+        keep using the cached dates until the refresh swaps in the new ones."""
+        if self.earnings_thread is not None and self.earnings_thread.is_alive():
+            return
+
+        def refresh() -> None:
+            try:
+                self.earnings.refresh(now.date())
+            except Exception as exc:
+                LOG.warning("earnings calendar refresh failed: %s", exc)
+
+        self.earnings_thread = threading.Thread(target=refresh, name="earnings-refresh", daemon=True)
+        self.earnings_thread.start()
+
+    def with_catalyst(self, alert):
+        """A copy of the alert tagged with earnings that fall on or before its expiry (R10)."""
+        contract = alert.snapshot.contract
+        tag = catalyst_tag(getattr(self, "earnings", None), contract.symbol, contract.expiration,
+                           alert.snapshot.timestamp.date())
+        return replace(alert, catalyst=tag) if tag else alert
 
     def send_pdf_report(self, records: list[dict], now: datetime) -> None:
         """Write the day's full PDF report to data/<mode>/reports/ and upload it after the scorecard.

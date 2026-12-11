@@ -214,6 +214,15 @@ Can't be real-time, but it is the strongest after-the-fact confirmation availabl
 - R10.2 Tag cards when earnings fall before expiry: "📅 earnings in 3d".
 - R10.3 Optionally score flow ahead of a known catalyst higher; decide after R1 data.
 
+*(R10.1 and R10.2 done: `app/catalysts.py`.)* Notes:
+- Source: Nasdaq's public earnings calendar (no key), one request per weekday for the next 45 days,
+  refreshed once a day on a background thread (~2 minutes) and cached. Days that fail keep their
+  cached events.
+- The tag shows when the next earnings date is on or before expiry, including the report time when
+  known ("before open" / "after close"). ETFs and indexes have no earnings, so they're never tagged.
+- R10.3 is deferred: the alert log records `catalyst` and the outcome report groups by
+  `earnings_before_expiry`, so the scoring decision can use real results.
+
 ### R11 (P2): Put/call ratio shift
 
 - R11.1 Per ticker, compare the session put/call volume ratio with its 20-day average (needs R6

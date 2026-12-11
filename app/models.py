@@ -100,6 +100,7 @@ class Alert:
     members: list["Alert"] = field(default_factory=list)  # contract alerts combined into a cluster (R5)
     rel_volume: float | None = None  # ticker-side volume vs its own normal by this time of day (R6)
     iv_change: float | None = None  # change in implied volatility over the 5-minute window, in points (R9)
+    catalyst: str | None = None  # e.g. "📅 earnings in 3d (after close)" when earnings fall before expiry (R10)
 
     def vol_oi_tier(self) -> str:
         ratio = self.snapshot.vol_oi

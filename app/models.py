@@ -74,6 +74,7 @@ class OptionSnapshot:
     last_trade_time: Optional[datetime] = None
     last_trade_price: Optional[float] = None
     underlying_prev_close: Optional[float] = None  # previous session's close, for the day's move (R7)
+    implied_vol: Optional[float] = None  # Schwab's implied volatility in percentage points, e.g. 48.3 (R9)
 
     @property
     def vol_oi(self) -> Optional[float]:
@@ -98,6 +99,7 @@ class Alert:
     premium_tier: str = "none"  # from the ticker group's UOA_PREMIUM_* thresholds; set by evaluate_contract
     members: list["Alert"] = field(default_factory=list)  # contract alerts combined into a cluster (R5)
     rel_volume: float | None = None  # ticker-side volume vs its own normal by this time of day (R6)
+    iv_change: float | None = None  # change in implied volatility over the 5-minute window, in points (R9)
 
     def vol_oi_tier(self) -> str:
         ratio = self.snapshot.vol_oi

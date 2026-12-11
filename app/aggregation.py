@@ -97,6 +97,7 @@ def cluster_alert(group: list[Alert], side: TradeSide) -> Alert:
         premium_tier=lead.premium_tier,
         members=list(group),
         rel_volume=lead.rel_volume,
+        iv_change=lead.iv_change,
     )
 
 

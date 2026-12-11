@@ -44,6 +44,8 @@ def alert_record(alert: Alert, route: str, sent_at: datetime) -> dict:
         "open_interest": snap.open_interest,
         "cluster_size": len(alert.members),
         "rel_volume": alert.rel_volume,
+        "implied_vol": snap.implied_vol,
+        "iv_change": alert.iv_change,
         "cluster_strikes": sorted(member.snapshot.contract.strike for member in alert.members),
         "volume_delta_5m": alert.volume_delta_5m,
         "vol_oi": snap.vol_oi,

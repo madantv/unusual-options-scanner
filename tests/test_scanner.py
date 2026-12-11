@@ -343,7 +343,7 @@ class ScannerUnitTests(unittest.TestCase):
         contracts = [snap(symbol=symbol, volume=50, oi=40, mark=200, dte=45)
                      for symbol in ("NVDA", "SPY", "QQQ", "MSFT")]
         scanner.data = Mock(option_snapshots=Mock(return_value=contracts))
-        scanner.rolling = Mock(has_history=Mock(return_value=True), volume_delta=Mock(return_value=50))
+        scanner.rolling = Mock(has_history=Mock(return_value=True), volume_delta=Mock(return_value=50), iv_change=Mock(return_value=None))
         scanner.daily_report = Mock()
         scanner.deduper = Mock(should_send_contract=Mock(return_value=True), should_send_ticker=Mock(return_value=False))
         scanner.discord = Mock(send_group=Mock(return_value=True))

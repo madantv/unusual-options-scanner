@@ -76,6 +76,8 @@ class DiscordNotifier:
             ]
             if side_label(alert.trade_side):
                 fields.append({"name": "Trade Side", "value": side_label(alert.trade_side), "inline": True})
+            if alert.rel_volume is not None:
+                fields.append({"name": "Vs Normal", "value": rel_volume_label(alert.rel_volume), "inline": True})
         else:
             fields = [
                 {"name": "Contract", "value": f"{snap.contract.display} | {snap.contract.dte}DTE", "inline": True},
@@ -87,6 +89,8 @@ class DiscordNotifier:
             fields.append({"name": "Estimated Activity", "value": f"${alert.estimated_premium:,.0f}", "inline": True})
             if side_label(alert.trade_side):
                 fields.append({"name": "Trade Side", "value": side_label(alert.trade_side), "inline": True})
+            if alert.rel_volume is not None:
+                fields.append({"name": "Vs Normal", "value": rel_volume_label(alert.rel_volume), "inline": True})
         fields.append({"name": "ToS Symbol", "value": tos_symbols(alert), "inline": False})
         if snap.contract.symbol == "SPX":
             fields.append({"name": "SPXW Price Context", "value": spxw_price_context(snap), "inline": False})
@@ -129,6 +133,8 @@ class DiscordNotifier:
                           f" · Est. ${alert.estimated_premium:,.0f}")
                 if side_label(alert.trade_side):
                     detail += f" · {side_label(alert.trade_side)}"
+                if alert.rel_volume is not None:
+                    detail += f" · {rel_volume_label(alert.rel_volume)}"
             else:
                 volume = snap.volume
                 oi = snap.open_interest
@@ -136,6 +142,8 @@ class DiscordNotifier:
                 detail = f"{format_strike(contract.strike)}{'C' if side == 'CALL' else 'P'} · {contract.dte} DTE · Est. ${alert.estimated_premium:,.0f}"
                 if side_label(alert.trade_side):
                     detail += f" · {side_label(alert.trade_side)}"
+                if alert.rel_volume is not None:
+                    detail += f" · {rel_volume_label(alert.rel_volume)}"
             ratio_text = "n/a" if ratio is None else f"{ratio:.2f}x"
             whale_label = " · LONG-DATED" if alert.long_dated_whale else ""
             underlying_label = "Index" if contract.symbol == "SPX" else "Stock"
@@ -159,3 +167,8 @@ class DiscordNotifier:
                            else "Market data alert only. Not a trade recommendation."},
             }],
         }
+
+
+def rel_volume_label(rel_volume: float) -> str:
+    """e.g. '3.4× normal': the ticker's same-side volume against its own normal by this time of day."""
+    return f"{rel_volume:.1f}× normal"

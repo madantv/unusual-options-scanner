@@ -5,7 +5,8 @@ from .models import Alert, OptionSide, OptionSnapshot, Severity, TradeSide
 from .trade_side import BUYER_SIDES, classify_trade_side
 
 
-def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds: Thresholds) -> Alert | None:
+def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds: Thresholds,
+                      rel_volume: float | None = None) -> Alert | None:
     min_volume = thresholds.min_volume_0dte if snapshot.contract.dte == 0 else thresholds.min_volume
     min_delta = thresholds.min_5m_volume_increase_0dte if snapshot.contract.dte == 0 else thresholds.min_5m_volume_increase
     premium = estimated_premium(snapshot, volume_delta_5m)
@@ -62,6 +63,9 @@ def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds
     if snapshot.open_interest == 0 and snapshot.volume >= min_volume * 2:
         score += 1
         reasons.append("high volume on zero reported open interest")
+    if rel_volume is not None and rel_volume >= thresholds.rel_volume_min:
+        score += 1
+        reasons.append(f"{snapshot.contract.symbol} {snapshot.contract.side.value.lower()} volume {rel_volume:.1f}x its normal")
     if trade_side == TradeSide.BUY:
         score += 1
         reasons.append("last print at or above the ask")
@@ -84,7 +88,7 @@ def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds
     return Alert("contract", severity, title, snapshot, reasons, volume_delta_5m, premium,
                  long_dated_whale=long_dated_whale, trade_side=trade_side,
                  filter_reason=filter_reason(snapshot, thresholds),
-                 premium_tier=thresholds.premium_tier(premium))
+                 premium_tier=thresholds.premium_tier(premium), rel_volume=rel_volume)
 
 
 def is_long_dated_whale(snapshot: OptionSnapshot, premium: float, ratio: float | None, thresholds: Thresholds) -> bool:

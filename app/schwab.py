@@ -16,6 +16,7 @@ from .config import Settings
 from .models import OptionContract, OptionSide, OptionSnapshot
 from .oauth import callback_code
 from .rate_limit import RequestPacer, retry_after_seconds
+from .volume_baseline import baseline_key
 
 LOG = logging.getLogger(__name__)
 AUTH_URL = "https://api.schwabapi.com/v1/oauth/authorize"
@@ -33,6 +34,8 @@ class SchwabClient:
 
     def __init__(self, settings: Settings):
         self.settings = settings
+        # ticker:side -> volume over the whole fetched chain in the latest option_snapshots call (R6)
+        self.chain_volumes: dict[str, int] = {}
         self.client_id = os.getenv("SCHWAB_CLIENT_ID", "")
         self.client_secret = os.getenv("SCHWAB_CLIENT_SECRET", "")
         self.seed_refresh_token = os.getenv("SCHWAB_REFRESH_TOKEN", "")
@@ -51,6 +54,7 @@ class SchwabClient:
     def option_snapshots(self, symbols: list[str]) -> list[OptionSnapshot]:
         prices = self.quote_prices([symbol for symbol in symbols if symbol != "SPX"])
         out: list[OptionSnapshot] = []
+        self.chain_volumes = {}
         for symbol in symbols:
             try:
                 out.extend(self.option_snapshots_for_symbol(symbol, prices.get(symbol)))
@@ -87,7 +91,15 @@ class SchwabClient:
         snaps = []
         snaps.extend(self._parse_side(symbol, data.get("callExpDateMap", {}), OptionSide.CALL, chain_underlying, now))
         snaps.extend(self._parse_side(symbol, data.get("putExpDateMap", {}), OptionSide.PUT, chain_underlying, now))
+        self.record_chain_volumes(snaps)
         return self._filter_near_spot(snaps, chain_underlying)
+
+    def record_chain_volumes(self, snaps: list[OptionSnapshot]) -> None:
+        """Total volume per ticker root and side over the whole fetched chain, before the near-spot
+        filter (whose strike band moves with the stock), for the R6 volume baseline."""
+        for snap in snaps:
+            key = baseline_key(snap.contract.symbol, snap.contract.side.value)
+            self.chain_volumes[key] = self.chain_volumes.get(key, 0) + snap.volume
 
     def quote_price(self, symbol: str) -> float | None:
         return quote_last_price(self.get("/quotes", {"symbols": symbol}), symbol)

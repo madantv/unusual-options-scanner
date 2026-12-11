@@ -28,6 +28,7 @@ def response(status, payload=None, retry_after=None):
 
 def client_without_init():
     client = SchwabClient.__new__(SchwabClient)
+    client.chain_volumes = {}
     client.settings = Settings()
     client.pacer = Mock()
     client.access_token = Mock(return_value="token")

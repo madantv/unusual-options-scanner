@@ -37,6 +37,10 @@ def csv_set(raw: str) -> set[str]:
     return {x.strip().upper() for x in raw.split(",") if x.strip()}
 
 
+# Premium tiers from smallest to largest; "none" is below premium_large.
+PREMIUM_TIERS = ("none", "large", "major", "whale", "extreme")
+
+
 @dataclass(frozen=True)
 class Thresholds:
     min_volume: int = 500
@@ -64,6 +68,27 @@ class Thresholds:
     require_aggressor: bool = False
     min_extrinsic_share: float = 0.10
     max_spread_pct: float = 0.40
+
+    def __post_init__(self) -> None:
+        tiers = (self.premium_large, self.premium_major, self.premium_whale, self.premium_extreme_whale)
+        if list(tiers) != sorted(tiers):
+            raise ValueError(
+                "premium tiers must increase: large <= major <= whale <= extreme whale, got "
+                + " / ".join(f"{value:,.0f}" for value in tiers)
+            )
+
+    def premium_tier(self, premium: float) -> str:
+        """The premium tier these thresholds put `premium` in (see PREMIUM_TIERS)."""
+        floors = (self.premium_extreme_whale, self.premium_whale, self.premium_major, self.premium_large)
+        for tier, floor in zip(reversed(PREMIUM_TIERS[1:]), floors):
+            if premium >= floor:
+                return tier
+        return "none"
+
+
+def premium_tier_rank(tier: str) -> int:
+    """Position of a tier in PREMIUM_TIERS; unknown tiers (e.g. old state files) rank lowest."""
+    return PREMIUM_TIERS.index(tier) if tier in PREMIUM_TIERS else 0
 
 
 @dataclass(frozen=True)

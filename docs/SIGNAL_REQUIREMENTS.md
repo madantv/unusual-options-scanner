@@ -108,6 +108,11 @@ matches real sweeps; revisit using opposite trade sides from R2.
 
 Small fix; can ship alongside R3.
 
+*(Done. Each alert's tier comes from its ticker group's thresholds, so SPX/SPY/QQQ use the
+`UOA_MEGA_ETF_PREMIUM_*` tiers. Re-alerts happen only when a contract moves up a tier.
+Tiers that don't increase (large <= major <= whale <= extreme whale) stop the scanner at startup
+with a clear error.)*
+
 ### R5 (P1): Sweep and cluster detection
 
 - R5.1 Group same-ticker, same-side snapshots in one cycle whose strikes fall within

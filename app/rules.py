@@ -83,7 +83,8 @@ def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds
         severity = Severity.HIGH
     return Alert("contract", severity, title, snapshot, reasons, volume_delta_5m, premium,
                  long_dated_whale=long_dated_whale, trade_side=trade_side,
-                 filter_reason=filter_reason(snapshot, thresholds))
+                 filter_reason=filter_reason(snapshot, thresholds),
+                 premium_tier=thresholds.premium_tier(premium))
 
 
 def is_long_dated_whale(snapshot: OptionSnapshot, premium: float, ratio: float | None, thresholds: Thresholds) -> bool:

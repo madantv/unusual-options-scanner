@@ -5,6 +5,9 @@ Separate Railway-ready repo for a read-only Schwab unusual options activity scan
 For local Python setup, a bounded mock run, and validation commands, see
 [Local setup on macOS](docs/LOCAL_SETUP.md).
 
+Planned signal-quality improvements are tracked in
+[Signal quality requirements](docs/SIGNAL_REQUIREMENTS.md).
+
 Production command:
 
 ```bash

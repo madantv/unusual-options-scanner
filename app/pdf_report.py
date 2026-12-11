@@ -1,8 +1,8 @@
 """Comprehensive end-of-day PDF report: the scorecard's numbers in full, with charts, every
 breakdown and the complete signal list. Generated after the close with the Discord scorecard.
 
-Profit is measured exactly as in performance_report (1 contract bought at the ask, marked at the
-close), so the PDF and the Discord card always agree.
+Profit is measured exactly as in performance_report (1 contract bought at the ask, sold at the
+highest price after the alert), so the PDF and the Discord card always agree.
 
 Usage: python -m app.pdf_report [YYYY-MM-DD] [output.pdf]
 """
@@ -20,7 +20,7 @@ from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemp
 
 from .outcome_report import dte_bucket
 from .outcomes import AlertLog
-from .performance_report import STAKE_PER_SIGNAL, signal_result, signals_for_day, summarize
+from .performance_report import PEAK, STAKE_PER_SIGNAL, money, signal_result, signals_for_day, summarize
 
 TOP_N = 10
 TOP_TICKERS = 15
@@ -42,26 +42,26 @@ def premium_bucket(premium: float | None) -> str:
 
 
 def measured(records: list[dict], day: date, filtered: bool = False) -> list[dict]:
-    """Close results for the day's first-per-contract signals, with the fields the PDF groups by."""
+    """Peak results for the day's first-per-contract signals, with the close and 1h prices and the
+    fields the PDF groups by."""
     rows = []
     for record in signals_for_day(records, day, filtered):
-        result = signal_result(record, "close")
+        result = signal_result(record, PEAK)
         if result is None:
             continue
-        hour = signal_result(record, "1h")
+        hour, close = signal_result(record, "1h"), signal_result(record, "close")
         sent = datetime.fromisoformat(record["sent_at"])
+        peak_at = result["peak_at"]
         rows.append({**result, "ticker": record["ticker"], "time": f"{sent:%H:%M}", "hour": f"{sent:%H}:00",
                      "dte_bucket": dte_bucket(record["dte"]), "premium": premium_bucket(record.get("estimated_premium")),
-                     "exit_1h": hour["exit"] if hour else None})
+                     "exit_1h": hour["exit"] if hour else None, "exit_close": close["exit"] if close else None,
+                     "close_pct": close["return_pct"] if close else None,
+                     "peak_time": f"{datetime.fromisoformat(peak_at):%H:%M}" if peak_at else "close"})
     return rows
 
 
 def pct(value: float) -> str:
     return f"{value:+.0f}%"
-
-
-def money(value: float) -> str:
-    return f"-${abs(value):,.0f}" if value < 0 else f"+${value:,.0f}"
 
 
 def styled_table(data: list[list], col_widths=None, signed_cols=(), text_cols=1) -> Table:
@@ -87,7 +87,7 @@ def group_table(rows: list[dict], key: str, title: str, limit: int | None = None
     for row in rows:
         groups.setdefault(row[key], []).append(row)
     order = (lambda item: (-len(item[1]), item[0])) if limit else (lambda item: item[0])
-    data = [[title, "Signals", "Win %", "Avg", "Median", "P&L (1 contract)"]]
+    data = [[title, "Signals", "Win %", "Avg", "Median", "P&L at peak (1 contract)"]]
     for name, items in sorted(groups.items(), key=order)[:limit]:
         stats = summarize(items)
         data.append([name, stats["n"], f"{stats['win_rate'] * 100:.0f}%", pct(stats["avg_pct"]),
@@ -119,27 +119,32 @@ def bar_chart(title: str, labels: list[str], values: list[float], width=3.25 * i
 
 def charts(rows: list[dict]) -> Table:
     counts = [sum(1 for r in rows if low < r["return_pct"] <= high) for _, low, high in RETURN_BUCKETS]
-    distribution = bar_chart("Signals by return at close (%)", [b[0] for b in RETURN_BUCKETS], counts)
+    distribution = bar_chart("Signals by return at peak (%)", [b[0] for b in RETURN_BUCKETS], counts)
     for index in range(LOSING_BUCKETS):
         distribution.contents[0].bars[(0, index)].fillColor = RED
     channels = sorted({r["route"] for r in rows})
     pnl = [summarize([r for r in rows if r["route"] == c])["pnl_contracts"] for c in channels]
     hours = sorted({r["hour"] for r in rows})
     hourly = [summarize([r for r in rows if r["hour"] == h])["avg_pct"] for h in hours]
-    return Table([[distribution, bar_chart("P&L by channel ($, 1 contract)", channels, pnl),
-                   bar_chart("Average return by alert hour (%)", hours, hourly)]])
+    return Table([[distribution, bar_chart("P&L at peak by channel ($, 1 contract)", channels, pnl),
+                   bar_chart("Average peak return by alert hour (%)", hours, hourly)]])
 
 
-def overview(rows: list[dict], hour_stats: dict, filtered: list[dict], total: int) -> list:
+def overview(rows: list[dict], hour_stats: dict, close_stats: dict, filtered: list[dict], total: int) -> list:
     stats = summarize(rows)
     if not stats["n"]:
-        return [Paragraph(f"{total} signals sent; none could be measured (no closing quote).", STYLES["Normal"])]
+        return [Paragraph(f"{total} signals sent; none could be measured (no price after the alert).",
+                          STYLES["Normal"])]
     data = [["Metric", "Value"],
             ["Signals sent / measured", f"{total} / {stats['n']}"],
-            ["Win rate at close", f"{stats['win_rate'] * 100:.0f}% ({stats['wins']} of {stats['n']})"],
-            ["Average / median return", f"{pct(stats['avg_pct'])} / {pct(stats['median_pct'])}"],
-            ["P&L, 1 contract each", money(stats["pnl_contracts"])],
-            [f"P&L, ${STAKE_PER_SIGNAL:,} per signal", money(stats["pnl_stake"])]]
+            ["Win rate at peak", f"{stats['win_rate'] * 100:.0f}% ({stats['wins']} of {stats['n']})"],
+            ["Average / median return at peak", f"{pct(stats['avg_pct'])} / {pct(stats['median_pct'])}"],
+            ["P&L at peak, 1 contract each", money(stats["pnl_contracts"])],
+            [f"P&L at peak, ${STAKE_PER_SIGNAL:,} per signal", money(stats["pnl_stake"])]]
+    if close_stats["n"]:
+        data.append(["Held to the close instead: win / avg / P&L",
+                     f"{close_stats['win_rate'] * 100:.0f}% / {pct(close_stats['avg_pct'])} / "
+                     f"{money(close_stats['pnl_contracts'])}"])
     if hour_stats["n"]:
         data.append(["1 hour after alert: win / avg",
                      f"{hour_stats['win_rate'] * 100:.0f}% / {pct(hour_stats['avg_pct'])}"])
@@ -150,35 +155,44 @@ def overview(rows: list[dict], hour_stats: dict, filtered: list[dict], total: in
     return [styled_table(data, [3 * inch, 3 * inch], signed_cols=(1,))]
 
 
-SIGNAL_HEADER = ["Time", "Contract", "Channel", "Severity", "Trade side", "Entry", "1h", "Close", "Return", "P&L"]
-SIGNAL_WIDTHS = [0.55 * inch, 1.9 * inch, 0.8 * inch, 0.8 * inch, 0.9 * inch] + [0.75 * inch] * 5
+SIGNAL_HEADER = ["Time", "Contract", "Channel", "Severity", "Trade side", "Entry", "1h", "Close", "Peak",
+                 "Peak at", "Return", "P&L"]
+SIGNAL_WIDTHS = [0.5 * inch, 1.75 * inch, 0.65 * inch, 0.75 * inch, 0.8 * inch] + [0.65 * inch] * 5 + [0.75 * inch] * 2
 
 
 def signal_table(rows: list[dict]) -> Table:
+    def price(value):
+        return "-" if value is None else f"${value:.2f}"
+
     data = [SIGNAL_HEADER] + [
-        [r["time"], r["label"], r["route"], r["severity"], r["trade_side"], f"${r['entry']:.2f}",
-         "-" if r["exit_1h"] is None else f"${r['exit_1h']:.2f}", f"${r['exit']:.2f}",
-         pct(r["return_pct"]), money(r["pnl_contract"])] for r in rows]
-    return styled_table(data, SIGNAL_WIDTHS, signed_cols=(8, 9), text_cols=5)
+        [r["time"], r["label"], r["route"], r["severity"], r["trade_side"], price(r["entry"]), price(r["exit_1h"]),
+         price(r["exit_close"]), price(r["exit"]), r["peak_time"], pct(r["return_pct"]), money(r["pnl_contract"])]
+        for r in rows]
+    return styled_table(data, SIGNAL_WIDTHS, signed_cols=(10, 11), text_cols=5)
 
 
 GROUPINGS = (("severity", "Severity", None), ("route", "Channel", None), ("side", "Side", None),
              ("trade_side", "Trade side (est.)", None), ("dte_bucket", "Days to expiry", None),
              ("premium", "Estimated premium", None), ("hour", "Alert hour", None), ("ticker", "Ticker", TOP_TICKERS))
-METHOD = ("Method: entry is the option ask at alert time (mark if no ask); exit is the option mark at the close. "
-          "Only the first alert per contract per day counts. No fees or slippage. Hypothetical results from "
-          "market data, not trading advice.")
+METHOD = ("Method: entry is the option ask at alert time (mark if no ask); exit is the highest price the option "
+          "reached after the alert, up to the close: the highest traded price in 1-minute candles starting after "
+          "the alert minute, or the closing mark if higher. Selling at the peak is a best case no one can time "
+          "exactly; the close and 1h prices are shown for comparison. Only the first alert per contract per day "
+          "counts. No fees or slippage. Hypothetical results from market data, not trading advice.")
 
 
 def story(records: list[dict], day: date) -> list:
     signals = signals_for_day(records, day)
     rows = measured(records, day)
     hour_rows = [r for r in (signal_result(s, "1h") for s in signals) if r]
+    close_rows = [r for r in (signal_result(s, "close") for s in signals) if r]
     ranked = sorted(rows, key=lambda r: r["return_pct"], reverse=True)
     parts = [Paragraph(f"Unusual Options Scanner · Daily Report · {day:%A, %b %d, %Y}", STYLES["Title"]),
              Paragraph(f"Generated {datetime.now():%Y-%m-%d %H:%M}. Each signal is scored as 1 contract bought at "
-                       "the ask when alerted and valued at the option mark at the close.", STYLES["Normal"]),
-             Spacer(1, 10), *overview(rows, summarize(hour_rows), measured(records, day, filtered=True), len(signals))]
+                       "the ask when alerted and sold at the highest price after the alert (best case).",
+                       STYLES["Normal"]),
+             Spacer(1, 10), *overview(rows, summarize(hour_rows), summarize(close_rows),
+                                      measured(records, day, filtered=True), len(signals))]
     if not rows:
         return parts
     parts += [Spacer(1, 10), charts(rows), PageBreak()]

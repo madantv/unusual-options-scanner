@@ -48,6 +48,7 @@ def signal_result(record: dict, horizon: str = "close") -> dict | None:
         "severity": record["severity"],
         "route": record.get("route", "main"),
         "side": record["side"],
+        "trade_side": record.get("trade_side", "UNKNOWN"),
         "entry": entry,
         "exit": exit_,
         "return_pct": (exit_ - entry) / entry * 100,
@@ -128,6 +129,7 @@ def payload(records: list[dict], day: date) -> dict:
             {"name": "By severity", "value": breakdown(card["close"], "severity"), "inline": False},
             {"name": "By channel", "value": breakdown(card["close"], "route"), "inline": False},
             {"name": "By side", "value": breakdown(card["close"], "side"), "inline": False},
+            {"name": "By trade side (est.)", "value": breakdown(card["close"], "trade_side"), "inline": False},
             {"name": "Best", "value": result_lines(card["best"]), "inline": False},
             {"name": "Worst", "value": result_lines(card["worst"]), "inline": False},
         ]

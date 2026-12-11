@@ -61,6 +61,7 @@ class Thresholds:
     long_dte_whale_max_days: int = 60
     long_dte_whale_min_premium: float = 1_000_000
     long_dte_whale_min_vol_oi: float = 1.0
+    require_aggressor: bool = False
 
 
 @dataclass(frozen=True)
@@ -125,6 +126,7 @@ def load_settings() -> Settings:
         long_dte_whale_max_days=int(os.getenv("UOA_LONG_DTE_WHALE_MAX_DAYS", "60")),
         long_dte_whale_min_premium=float(os.getenv("UOA_LONG_DTE_WHALE_MIN_PREMIUM", "1000000")),
         long_dte_whale_min_vol_oi=float(os.getenv("UOA_LONG_DTE_WHALE_MIN_VOL_OI", "1.0")),
+        require_aggressor=os.getenv("UOA_REQUIRE_AGGRESSOR", "false").lower() in {"1", "true", "yes"},
     )
     etf_t = replace(
         t,

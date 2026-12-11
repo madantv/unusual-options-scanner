@@ -56,12 +56,15 @@ Acceptance: after 10 trading days the report can answer "is EXTREME more predict
   - at or below bid → `SELL`
   - above the midpoint → `LEAN_BUY`; below → `LEAN_SELL`
   - missing or stale quote → `UNKNOWN`
-- R2.2 A trade is stale when `last_trade_time` is older than the scan interval; then the side is
-  `UNKNOWN`.
+- R2.2 A trade is stale when `last_trade_time` is more than 5 minutes old (the volume-delta
+  window the alert is based on); then the side is `UNKNOWN`. *(Done; a print exactly at the
+  midpoint is also `UNKNOWN`.)*
 - R2.3 Cards show the side ("🟢 at ask" / "🔴 at bid").
 - R2.4 New setting `UOA_REQUIRE_AGGRESSOR` (default off). When on, only `BUY` / `LEAN_BUY` flow
   can reach WHALE or EXTREME.
 - R2.5 Scoring: `BUY` adds 1 point; `SELL` subtracts 1.
+- *(R2 done: `app/trade_side.py`. The side is logged per alert and broken down in the outcome
+  report and the daily scorecard, which covers R1.4.)*
 
 Limitation: chain snapshots show only the last print, not every trade in the 5-minute window.
 The side is an estimate and must be labelled as one.

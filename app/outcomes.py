@@ -35,6 +35,7 @@ def alert_record(alert: Alert, route: str, sent_at: datetime) -> dict:
         "severity": alert.severity.value,
         "alert_type": alert.alert_type,
         "long_dated_whale": alert.long_dated_whale,
+        "trade_side": alert.trade_side.value,
         "estimated_premium": alert.estimated_premium,
         "volume_delta_5m": alert.volume_delta_5m,
         "vol_oi": snap.vol_oi,

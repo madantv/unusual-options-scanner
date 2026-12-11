@@ -72,7 +72,10 @@ class DiscordNotifier:
                 {"name": "Combined OI", "value": f"{total_oi:,}", "inline": True},
                 {"name": "Combined Vol/OI", "value": "n/a" if ratio is None else f"{ratio:.2f}x", "inline": True},
                 {"name": "Underlying", "value": "n/a" if snap.underlying_price is None else f"${snap.underlying_price:.2f}", "inline": True},
+                {"name": "Combined Est. Activity", "value": f"${alert.estimated_premium:,.0f}", "inline": True},
             ]
+            if side_label(alert.trade_side):
+                fields.append({"name": "Trade Side", "value": side_label(alert.trade_side), "inline": True})
         else:
             fields = [
                 {"name": "Contract", "value": f"{snap.contract.display} | {snap.contract.dte}DTE", "inline": True},
@@ -122,7 +125,10 @@ class DiscordNotifier:
                 volume = sum(item.volume for item in alert.grouped_contracts)
                 oi = sum(item.open_interest for item in alert.grouped_contracts)
                 ratio = None if oi <= 0 else volume / oi
-                detail = f"{len(alert.grouped_contracts)} contracts · {strike_text} · {contract.dte} DTE"
+                detail = (f"🧩 {len(alert.grouped_contracts)}-strike cluster (est.) · {strike_text} · {contract.dte} DTE"
+                          f" · Est. ${alert.estimated_premium:,.0f}")
+                if side_label(alert.trade_side):
+                    detail += f" · {side_label(alert.trade_side)}"
             else:
                 volume = snap.volume
                 oi = snap.open_interest

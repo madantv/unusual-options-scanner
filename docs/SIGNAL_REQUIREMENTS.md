@@ -121,6 +121,19 @@ with a clear error.)*
   premium and the strike range, instead of separate contract cards.
 - R5.3 Reuse `ticker_level_alerts` / `clusters` in `app/aggregation.py`, which exist and are
   tested but are not called by the scanner. Both settings above are already defined.
+- *(Done: `cluster_alerts` in `app/aggregation.py`.)* Notes:
+  - Only alerts that qualified this scan are clustered, never raw snapshots, which would chain
+    dense strike ladders (SPX, liquid single stocks) into one group on every scan.
+  - Expiries must be within 14 days of the group's earliest expiry.
+  - A group with both bought and sold legs (R2) is a spread or butterfly: its members are sent as
+    single contracts. Long-dated whales never join a cluster.
+  - The card floor applies to the cluster's combined premium; the cluster is gated by the ticker
+    cooldown, and sending it marks every member as sent.
+  - Cards say "multi-strike cluster (est.)", since a snapshot can't see true exchange sweeps.
+  - The alert log records `cluster_size` and `cluster_strikes`. Scorecard P&L for a cluster is the
+    lead (largest-premium) contract's only.
+  - Counting the whole of 2026-12-11 (an upper bound; one scan sees far fewer), 30 of 100
+    ticker/side groups had 3+ nearby strikes on one expiry, including SPX, SPY and QQQ.
 
 ### R6 (P1): Volume against its own normal
 

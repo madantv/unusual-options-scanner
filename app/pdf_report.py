@@ -9,6 +9,7 @@ Usage: python -m app.pdf_report [YYYY-MM-DD] [output.pdf]
 import os
 import sys
 from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from reportlab.graphics.charts.barcharts import VerticalBarChart
 from reportlab.graphics.shapes import Drawing, String
@@ -23,6 +24,8 @@ from .outcomes import AlertLog
 from .performance_report import PEAK, STAKE_PER_SIGNAL, money, signal_result, signals_for_day, summarize
 
 TOP_N = 10
+# Every time in the report is US Eastern, the market's clock, and labelled "ET".
+ET = ZoneInfo("America/New_York")
 TOP_TICKERS = 15
 GREEN, RED, GREY = colors.HexColor("#1E8449"), colors.HexColor("#C0392B"), colors.HexColor("#5D6D7E")
 HEADER_BG = colors.HexColor("#2C3E50")
@@ -50,13 +53,13 @@ def measured(records: list[dict], day: date, filtered: bool = False) -> list[dic
         if result is None:
             continue
         hour, close = signal_result(record, "1h"), signal_result(record, "close")
-        sent = datetime.fromisoformat(record["sent_at"])
+        sent = datetime.fromisoformat(record["sent_at"]).astimezone(ET)
         peak_at = result["peak_at"]
         rows.append({**result, "ticker": record["ticker"], "time": f"{sent:%H:%M}", "hour": f"{sent:%H}:00",
                      "dte_bucket": dte_bucket(record["dte"]), "premium": premium_bucket(record.get("estimated_premium")),
                      "exit_1h": hour["exit"] if hour else None, "exit_close": close["exit"] if close else None,
                      "close_pct": close["return_pct"] if close else None,
-                     "peak_time": f"{datetime.fromisoformat(peak_at):%H:%M}" if peak_at else "close"})
+                     "peak_time": f"{datetime.fromisoformat(peak_at).astimezone(ET):%H:%M}" if peak_at else "close"})
     return rows
 
 
@@ -92,7 +95,7 @@ def group_table(rows: list[dict], key: str, title: str, limit: int | None = None
         stats = summarize(items)
         data.append([name, stats["n"], f"{stats['win_rate'] * 100:.0f}%", pct(stats["avg_pct"]),
                      pct(stats["median_pct"]), money(stats["pnl_contracts"])])
-    heading = f"By {title.lower()}" + (f" (top {limit} by signals)" if limit else "")
+    heading = f"By {title[:1].lower()}{title[1:]}" + (f" (top {limit} by signals)" if limit else "")
     return [KeepTogether([Paragraph(heading, STYLES["Heading3"]),
                           styled_table(data, [1.8 * inch] + [1.1 * inch] * 5, signed_cols=(3, 4, 5))]),
             Spacer(1, 8)]
@@ -127,7 +130,7 @@ def charts(rows: list[dict]) -> Table:
     hours = sorted({r["hour"] for r in rows})
     hourly = [summarize([r for r in rows if r["hour"] == h])["avg_pct"] for h in hours]
     return Table([[distribution, bar_chart("P&L at peak by channel ($, 1 contract)", channels, pnl),
-                   bar_chart("Average peak return by alert hour (%)", hours, hourly)]])
+                   bar_chart("Average peak return by alert hour, ET (%)", hours, hourly)]])
 
 
 def overview(rows: list[dict], hour_stats: dict, close_stats: dict, filtered: list[dict], total: int) -> list:
@@ -155,9 +158,10 @@ def overview(rows: list[dict], hour_stats: dict, close_stats: dict, filtered: li
     return [styled_table(data, [3 * inch, 3 * inch], signed_cols=(1,))]
 
 
-SIGNAL_HEADER = ["Time", "Contract", "Channel", "Severity", "Trade side", "Entry", "1h", "Close", "Peak",
-                 "Peak at", "Return", "P&L"]
-SIGNAL_WIDTHS = [0.5 * inch, 1.75 * inch, 0.65 * inch, 0.75 * inch, 0.8 * inch] + [0.65 * inch] * 5 + [0.75 * inch] * 2
+SIGNAL_HEADER = ["Time (ET)", "Contract", "Channel", "Severity", "Trade side", "Entry", "1h", "Close", "Peak",
+                 "Peak at (ET)", "Return", "P&L"]
+SIGNAL_WIDTHS = ([0.6 * inch, 1.7 * inch, 0.65 * inch, 0.75 * inch, 0.8 * inch] + [0.6 * inch] * 4
+                 + [0.8 * inch] + [0.75 * inch] * 2)
 
 
 def signal_table(rows: list[dict]) -> Table:
@@ -173,7 +177,7 @@ def signal_table(rows: list[dict]) -> Table:
 
 GROUPINGS = (("severity", "Severity", None), ("route", "Channel", None), ("side", "Side", None),
              ("trade_side", "Trade side (est.)", None), ("dte_bucket", "Days to expiry", None),
-             ("premium", "Estimated premium", None), ("hour", "Alert hour", None), ("ticker", "Ticker", TOP_TICKERS))
+             ("premium", "Estimated premium", None), ("hour", "Alert hour (ET)", None), ("ticker", "Ticker", TOP_TICKERS))
 METHOD = ("Method: entry is the option ask at alert time (mark if no ask); exit is the highest price the option "
           "reached after the alert, up to the close: the highest traded price in 1-minute candles starting after "
           "the alert minute, or the closing mark if higher. Selling at the peak is a best case no one can time "
@@ -188,7 +192,7 @@ def story(records: list[dict], day: date) -> list:
     close_rows = [r for r in (signal_result(s, "close") for s in signals) if r]
     ranked = sorted(rows, key=lambda r: r["return_pct"], reverse=True)
     parts = [Paragraph(f"Unusual Options Scanner · Daily Report · {day:%A, %b %d, %Y}", STYLES["Title"]),
-             Paragraph(f"Generated {datetime.now():%Y-%m-%d %H:%M}. Each signal is scored as 1 contract bought at "
+             Paragraph(f"Generated {datetime.now(ET):%Y-%m-%d %H:%M} ET. All times are US Eastern (ET). Each signal is scored as 1 contract bought at "
                        "the ask when alerted and sold at the highest price after the alert (best case).",
                        STYLES["Normal"]),
              Spacer(1, 10), *overview(rows, summarize(hour_rows), summarize(close_rows),

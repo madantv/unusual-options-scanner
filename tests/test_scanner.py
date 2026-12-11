@@ -342,7 +342,7 @@ class ScannerUnitTests(unittest.TestCase):
         scanner.daily_report = Mock()
         scanner.deduper = Mock(should_send_contract=Mock(return_value=True), should_send_ticker=Mock(return_value=False))
         scanner.discord = Mock(send_group=Mock(return_value=True))
-        scanner.zero_dte_discord = None
+        scanner.notifiers = {"main": scanner.discord}
         scanner.alert_log = Mock()
         scanner.run_once()
         self.assertEqual(scanner.discord.send_group.call_count, 2)

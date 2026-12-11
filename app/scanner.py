@@ -10,6 +10,7 @@ from .discord import DiscordNotifier
 from .market_hours import is_market_open
 from .mock import MockData
 from .outcomes import AlertLog, OutcomeTracker, alert_record
+from .performance_report import ScorecardSchedule, payload as scorecard_payload, signals_for_day
 from .rules import evaluate_contract
 from .state import AlertDeduper, RollingState, severity_rank
 
@@ -52,6 +53,10 @@ class Scanner:
         )
         self.alert_log = AlertLog(os.path.join(settings.data_dir, "alert_log.jsonl"))
         self.outcomes = OutcomeTracker(self.alert_log, self.data.quote_prices, self.data.quote_marks) if settings.mode != "mock" else None
+        self.scorecard = ScorecardSchedule(
+            os.path.join(settings.data_dir, "scorecard_state.json"),
+            clock_time(settings.scorecard_hour, settings.scorecard_minute),
+        )
 
     def run(self) -> None:
         LOG.info("scanner started mode=%s universe=%s", self.settings.mode, ",".join(self.settings.active_universe))
@@ -64,6 +69,8 @@ class Scanner:
                     self.daily_report.mark_sent(now)
             if self.outcomes is not None:
                 self.update_outcomes(now)
+                if self.settings.scorecard_enabled and self.scorecard.is_due(now):
+                    self.send_scorecard(now)
             if self.settings.mode != "mock" and not is_market_open(self.settings.timezone):
                 LOG.info("market closed; sleeping")
                 time.sleep(min(self.settings.poll_seconds, 300))
@@ -132,6 +139,18 @@ class Scanner:
             self.alert_log.append([alert_record(alert, route, sent_at) for alert in alerts])
         except OSError as exc:
             LOG.warning("could not write alert log: %s", exc)
+
+    def send_scorecard(self, now: datetime) -> None:
+        """Post today's signal scorecard once; days with no signals are marked done without a post."""
+        try:
+            records = self.alert_log.load()
+            if not signals_for_day(records, now.date()):
+                self.scorecard.mark_sent(now)
+                return
+            if self.discord.send_payload(scorecard_payload(records, now.date()), "signal scorecard"):
+                self.scorecard.mark_sent(now)
+        except Exception as exc:
+            LOG.warning("signal scorecard failed: %s", exc)
 
     def update_outcomes(self, now: datetime) -> None:
         try:

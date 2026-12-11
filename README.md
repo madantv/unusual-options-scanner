@@ -16,6 +16,19 @@ See hit rates by severity, ticker group, DTE and side with:
 uv run --no-project --env-file .env -- .venv/bin/python -m app.outcome_report
 ```
 
+At 16:30 ET each trading day the scanner posts a **Signal Scorecard** to the main Discord
+channel. Each signal (the first alert per contract that day) is scored as one contract bought
+at the ask when alerted and valued at the option mark at the close: win rate, average and
+median return, P&L per contract and per $1,000 stake, broken down by severity, channel and side,
+with the best and worst signals. Print any day's scorecard with:
+
+```bash
+uv run --no-project --env-file .env -- .venv/bin/python -m app.performance_report 2026-12-11
+```
+
+Settings: `UOA_SCORECARD_ENABLED` (default `true`), `UOA_SCORECARD_HOUR` / `UOA_SCORECARD_MINUTE`
+(default 16:30; keep it after 16:20 so the close prices are in).
+
 Production command:
 
 ```bash

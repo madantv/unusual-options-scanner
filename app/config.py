@@ -84,6 +84,9 @@ class Settings:
     daily_report_hour: int = 16
     daily_report_minute: int = 5
     daily_report_top_count: int = 5
+    scorecard_enabled: bool = True
+    scorecard_hour: int = 16
+    scorecard_minute: int = 30
     thresholds: Thresholds = field(default_factory=Thresholds)
     symbol_overrides: dict[str, Thresholds] = field(default_factory=dict)
 
@@ -163,6 +166,9 @@ def load_settings() -> Settings:
         daily_report_hour=int(os.getenv("UOA_DAILY_REPORT_HOUR", "16")),
         daily_report_minute=int(os.getenv("UOA_DAILY_REPORT_MINUTE", "5")),
         daily_report_top_count=int(os.getenv("UOA_DAILY_REPORT_TOP_COUNT", "5")),
+        scorecard_enabled=os.getenv("UOA_SCORECARD_ENABLED", "true").lower() not in {"0", "false", "no"},
+        scorecard_hour=int(os.getenv("UOA_SCORECARD_HOUR", "16")),
+        scorecard_minute=int(os.getenv("UOA_SCORECARD_MINUTE", "30")),
         thresholds=t,
         symbol_overrides={**{symbol: etf_t for symbol in INDEX_ETFS}, **{symbol: mega_etf_t for symbol in MEGA_ETFS}},
     )

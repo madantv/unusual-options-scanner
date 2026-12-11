@@ -81,6 +81,25 @@ The side is an estimate and must be labelled as one.
 
 Evidence: 79 of 97 long-dated contracts at $5M+ on 2026-12-10 had vol/OI ≥ 1.
 
+### R12 (P0): False-signal filters *(done: `app/filters.py`)*
+
+Flow that only looks unusual because of how premium is estimated is held back from Discord:
+
+- R12.1 **Stock-like:** time value under `UOA_MIN_EXTRINSIC_SHARE` (default 10%) of the mark. Deep
+  in-the-money contracts are mostly intrinsic value, so mark x volume inflates their "premium".
+  Judged by time-value share, not delta, so near-the-money 0DTE contracts still pass.
+- R12.2 **Wide spread:** bid/ask wider than `UOA_MAX_SPREAD_PCT` (default 40%) of the midpoint and
+  more than $0.10. Kept loose on purpose.
+- R12.3 Missing data never filters.
+- R12.4 Filtered card-sized signals are logged once per contract per day with route `filtered`
+  and a `filter_reason`, so the outcome report and scorecard can show whether they really did
+  worse than what was sent.
+
+Replaying 2026-12-10's 795 contracts with closing quotes flagged 330 as stock-like and 10 as wide
+spread. That's an upper bound: closing prices after a big down day push more contracts in the
+money than at alert time. Deferred: spread/multi-leg detection by matching volume, which also
+matches real sweeps; revisit using opposite trade sides from R2.
+
 ### R4 (P1): Make premium tiers consistent
 
 - R4.1 `Alert.premium_tier()` in `app/models.py` hardcodes 100K / 500K / 1M / 2M, which

@@ -62,6 +62,8 @@ class Thresholds:
     long_dte_whale_min_premium: float = 1_000_000
     long_dte_whale_min_vol_oi: float = 1.0
     require_aggressor: bool = False
+    min_extrinsic_share: float = 0.10
+    max_spread_pct: float = 0.40
 
 
 @dataclass(frozen=True)
@@ -127,6 +129,8 @@ def load_settings() -> Settings:
         long_dte_whale_min_premium=float(os.getenv("UOA_LONG_DTE_WHALE_MIN_PREMIUM", "1000000")),
         long_dte_whale_min_vol_oi=float(os.getenv("UOA_LONG_DTE_WHALE_MIN_VOL_OI", "1.0")),
         require_aggressor=os.getenv("UOA_REQUIRE_AGGRESSOR", "false").lower() in {"1", "true", "yes"},
+        min_extrinsic_share=float(os.getenv("UOA_MIN_EXTRINSIC_SHARE", "0.10")),
+        max_spread_pct=float(os.getenv("UOA_MAX_SPREAD_PCT", "0.40")),
     )
     etf_t = replace(
         t,

@@ -9,7 +9,7 @@ from .daily_report import DailyOptionsReport
 from .discord import DiscordNotifier
 from .market_hours import is_market_open
 from .mock import MockData
-from .outcomes import AlertLog, OutcomeTracker, alert_record
+from .outcomes import FILTERED_ROUTE, AlertLog, OutcomeTracker, alert_record
 from .performance_report import ScorecardSchedule, payload as scorecard_payload, signals_for_day
 from .rules import evaluate_contract
 from .state import AlertDeduper, RollingState, severity_rank
@@ -63,6 +63,7 @@ class Scanner:
             clock_time(settings.daily_report_hour, settings.daily_report_minute),
         )
         self.alert_log = AlertLog(os.path.join(settings.data_dir, "alert_log.jsonl"))
+        self.filtered_logged: set[tuple[str, object]] = set()
         self.outcomes = OutcomeTracker(self.alert_log, self.data.quote_prices, self.data.quote_marks) if settings.mode != "mock" else None
         self.scorecard = ScorecardSchedule(
             os.path.join(settings.data_dir, "scorecard_state.json"),
@@ -104,6 +105,9 @@ class Scanner:
             alert = evaluate_contract(snap, delta, self.settings.thresholds_for(snap.contract.symbol))
             if not alert:
                 continue
+            if alert.filter_reason:
+                self.log_filtered(alert)
+                continue
             self.daily_report.record(alert)
             if alert.estimated_premium <= max(150_000, self.settings.min_card_premium):
                 continue
@@ -143,6 +147,18 @@ class Scanner:
             len(selected),
             ",".join(sorted(eligible_directions - selected_directions)) or "none",
         )
+
+    def log_filtered(self, alert) -> None:
+        """Record a filtered card-sized signal once per contract per day, so outcome tracking can show
+        whether the filters remove signals that really were worse."""
+        if alert.estimated_premium <= max(150_000, self.settings.min_card_premium):
+            return
+        key = (alert.snapshot.contract.option_symbol, alert.snapshot.timestamp.date())
+        if key in self.filtered_logged:
+            return
+        self.filtered_logged.add(key)
+        LOG.info("filtered %s: %s", alert.snapshot.contract.option_symbol, alert.filter_reason)
+        self.log_sent([alert], FILTERED_ROUTE, alert.snapshot.timestamp)
 
     def log_sent(self, alerts, route: str, sent_at: datetime) -> None:
         try:

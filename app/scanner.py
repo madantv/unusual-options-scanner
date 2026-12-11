@@ -10,6 +10,7 @@ from .daily_report import DailyOptionsReport
 from .discord import DiscordNotifier
 from .market_hours import is_market_open
 from .mock import MockData
+from .oi_confirmation import OpenInterestCheck, payload as oi_payload
 from .outcomes import FILTERED_ROUTE, AlertLog, OutcomeTracker, alert_record
 from .performance_report import ScorecardSchedule, payload as scorecard_payload, signals_for_day
 from .rules import evaluate_contract
@@ -68,9 +69,15 @@ class Scanner:
         self.volume_baseline = VolumeBaseline(os.path.join(settings.data_dir, "ticker_volume_history.json"))
         self.filtered_logged: set[tuple[str, object]] = set()
         self.outcomes = OutcomeTracker(self.alert_log, self.data.quote_prices, self.data.quote_marks) if settings.mode != "mock" else None
+        self.open_interest = OpenInterestCheck(self.alert_log, self.data.quote_open_interest) if settings.mode != "mock" else None
+        self.pending_oi_card = None
         self.scorecard = ScorecardSchedule(
             os.path.join(settings.data_dir, "scorecard_state.json"),
             clock_time(settings.scorecard_hour, settings.scorecard_minute),
+        )
+        self.oi_schedule = ScorecardSchedule(
+            os.path.join(settings.data_dir, "oi_check_state.json"),
+            clock_time(settings.oi_check_hour, settings.oi_check_minute),
         )
 
     def run(self) -> None:
@@ -86,6 +93,8 @@ class Scanner:
                 self.update_outcomes(now)
                 if self.settings.scorecard_enabled and self.scorecard.is_due(now):
                     self.send_scorecard(now)
+                if self.settings.oi_check_enabled and self.oi_schedule.is_due(now):
+                    self.check_open_interest(now)
             if self.settings.mode != "mock" and not is_market_open(self.settings.timezone):
                 LOG.info("market closed; sleeping")
                 time.sleep(min(self.settings.poll_seconds, 300))
@@ -205,6 +214,19 @@ class Scanner:
                 self.scorecard.mark_sent(now)
         except Exception as exc:
             LOG.warning("signal scorecard failed: %s", exc)
+
+    def check_open_interest(self, now: datetime) -> None:
+        """Once each weekday morning: record whether earlier alerts opened new positions and post a
+        follow-up. Results are saved before posting, so a failed post keeps its card and retries it
+        on the next loop instead of checking again."""
+        try:
+            if self.pending_oi_card is None:
+                self.pending_oi_card = oi_payload(self.open_interest.run(now))
+            if self.pending_oi_card is None or self.discord.send_payload(self.pending_oi_card, "open interest check"):
+                self.pending_oi_card = None
+                self.oi_schedule.mark_sent(now)
+        except Exception as exc:
+            LOG.warning("open interest check failed: %s", exc)
 
     def update_outcomes(self, now: datetime) -> None:
         try:

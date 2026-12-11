@@ -92,8 +92,13 @@ class SchwabClient:
     def quote_price(self, symbol: str) -> float | None:
         return quote_last_price(self.get("/quotes", {"symbols": symbol}), symbol)
 
-    def quote_prices(self, symbols: list[str]) -> dict[str, float]:
+    def quote_marks(self, symbols: list[str]) -> dict[str, float]:
+        """Mark (bid/ask midpoint) prices, for options whose last trade may be hours old."""
+        return self.quote_prices(symbols, quote_mark)
+
+    def quote_prices(self, symbols: list[str], extract=None) -> dict[str, float]:
         """One /quotes request per batch instead of one per symbol; failed batches fall back per symbol."""
+        extract = extract or quote_last_price
         prices: dict[str, float] = {}
         for start in range(0, len(symbols), QUOTE_BATCH_SIZE):
             batch = symbols[start:start + QUOTE_BATCH_SIZE]
@@ -103,7 +108,7 @@ class SchwabClient:
                 LOG.warning("Schwab batch quote failed for %d symbols: %s", len(batch), exc)
                 continue
             for symbol in batch:
-                price = quote_last_price(data, symbol)
+                price = extract(data, symbol)
                 if price:
                     prices[symbol] = price
         return prices
@@ -302,6 +307,11 @@ class SchwabClient:
 def quote_last_price(data: dict, symbol: str) -> float | None:
     quote = data.get(symbol, {}).get("quote", {})
     return num(quote.get("lastPrice") or quote.get("mark") or quote.get("closePrice"))
+
+
+def quote_mark(data: dict, symbol: str) -> float | None:
+    quote = data.get(symbol, {}).get("quote", {})
+    return num(quote.get("mark")) or midpoint(num(quote.get("bidPrice")), num(quote.get("askPrice"))) or num(quote.get("lastPrice"))
 
 
 def expired(tokens: dict) -> bool:

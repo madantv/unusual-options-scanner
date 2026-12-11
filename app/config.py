@@ -19,6 +19,20 @@ CORE_UNIVERSE = {
     "XOM", "CVX",
 }
 
+MEGA_ETFS = {"SPX", "SPY", "QQQ"}
+INDEX_ETFS = {"IWM", "DIA", "SMH", "SOXX", "XLK", "XLF", "XLE", "GLD", "USO", "SLV", "MTUM"}
+
+
+def ticker_group(symbol: str) -> str:
+    """Threshold group a ticker belongs to: mega_etf, index_etf or single."""
+    upper = symbol.upper()
+    if upper in MEGA_ETFS:
+        return "mega_etf"
+    if upper in INDEX_ETFS:
+        return "index_etf"
+    return "single"
+
+
 def csv_set(raw: str) -> set[str]:
     return {x.strip().upper() for x in raw.split(",") if x.strip()}
 
@@ -128,7 +142,6 @@ def load_settings() -> Settings:
         long_dte_min_premium=float(os.getenv("UOA_MEGA_ETF_LONG_DTE_MIN_PREMIUM", "3000000")),
     )
     core = (csv_set(os.getenv("UOA_CORE_UNIVERSE", ",".join(sorted(CORE_UNIVERSE)))) or set(CORE_UNIVERSE)) | {"CSCO", "HPE", "SPX", "SKHY"}
-    etfs = {"IWM", "DIA", "SMH", "SOXX", "XLK", "XLF", "XLE", "GLD", "USO", "SLV", "MTUM"}
     return Settings(
         mode=os.getenv("SCANNER_MODE", "live").lower(),
         timezone=os.getenv("SCANNER_TIMEZONE", "America/New_York"),
@@ -151,5 +164,5 @@ def load_settings() -> Settings:
         daily_report_minute=int(os.getenv("UOA_DAILY_REPORT_MINUTE", "5")),
         daily_report_top_count=int(os.getenv("UOA_DAILY_REPORT_TOP_COUNT", "5")),
         thresholds=t,
-        symbol_overrides={**{symbol: etf_t for symbol in etfs}, "SPX": mega_etf_t, "SPY": mega_etf_t, "QQQ": mega_etf_t},
+        symbol_overrides={**{symbol: etf_t for symbol in INDEX_ETFS}, **{symbol: mega_etf_t for symbol in MEGA_ETFS}},
     )

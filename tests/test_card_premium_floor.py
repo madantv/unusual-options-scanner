@@ -29,6 +29,7 @@ class CardPremiumFloorTests(unittest.TestCase):
         scanner.deduper = Mock(should_send_contract=Mock(return_value=True), should_send_ticker=Mock(return_value=True))
         scanner.discord = Mock(send_group=Mock(return_value=True))
         scanner.zero_dte_discord = None
+        scanner.alert_log = Mock()
 
         scanner.run_once()
 

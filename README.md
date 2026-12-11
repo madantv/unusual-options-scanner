@@ -8,6 +8,14 @@ For local Python setup, a bounded mock run, and validation commands, see
 Planned signal-quality improvements are tracked in
 [Signal quality requirements](docs/SIGNAL_REQUIREMENTS.md).
 
+Every alert sent to Discord is logged to `$DATA_DIR/alert_log.jsonl`, and the scanner
+records the underlying price and option mark at +1h, the close, +1 day and +5 days.
+See hit rates by severity, ticker group, DTE and side with:
+
+```bash
+uv run --no-project --env-file .env -- .venv/bin/python -m app.outcome_report
+```
+
 Production command:
 
 ```bash

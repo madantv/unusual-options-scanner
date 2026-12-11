@@ -14,6 +14,20 @@ from .state import AlertDeduper, RollingState, severity_rank
 
 LOG = logging.getLogger(__name__)
 
+ALERTS_PER_CARD = 3
+
+
+def route_by_dte(alerts, main: DiscordNotifier, zero_dte: DiscordNotifier | None):
+    """Split alerts into (notifier, alerts) routes: 0DTE to its own channel when configured."""
+    if zero_dte is None:
+        routes = [(main, list(alerts))]
+    else:
+        routes = [
+            (main, [a for a in alerts if a.snapshot.contract.dte != 0]),
+            (zero_dte, [a for a in alerts if a.snapshot.contract.dte == 0]),
+        ]
+    return [(notifier, routed) for notifier, routed in routes if routed]
+
 
 class Scanner:
     def __init__(self, settings: Settings):
@@ -27,6 +41,7 @@ class Scanner:
             self.data = SchwabClient(settings)
             start_auth_server(self.data)
         self.discord = DiscordNotifier(settings.discord_webhook)
+        self.zero_dte_discord = DiscordNotifier(settings.discord_0dte_webhook) if settings.discord_0dte_webhook else None
         self.rolling = RollingState(os.path.join(settings.data_dir, "option_volume_baseline.json"))
         self.deduper = AlertDeduper(os.path.join(settings.data_dir, "alert_state.json"))
         self.daily_report = DailyOptionsReport(
@@ -86,13 +101,14 @@ class Scanner:
         selected = select_alerts(eligible)
         eligible_directions = {ticker_dedupe_key(alert) for alert in eligible if not alert.long_dated_whale}
         selected_directions = {ticker_dedupe_key(alert) for alert in selected if not alert.long_dated_whale}
-        for offset in range(0, len(selected), 3):
-            group = selected[offset:offset + 3]
-            if self.discord.send_group(group):
-                for alert in group:
-                    self.deduper.mark_ticker(ticker_dedupe_key(alert), now_ts)
-                    if alert.alert_type == "contract":
-                        self.deduper.mark_contract(alert)
+        for notifier, routed in route_by_dte(selected, self.discord, self.zero_dte_discord):
+            for offset in range(0, len(routed), ALERTS_PER_CARD):
+                group = routed[offset:offset + ALERTS_PER_CARD]
+                if notifier.send_group(group):
+                    for alert in group:
+                        self.deduper.mark_ticker(ticker_dedupe_key(alert), now_ts)
+                        if alert.alert_type == "contract":
+                            self.deduper.mark_contract(alert)
         LOG.info(
             "scan complete option_snapshots=%s qualified=%s eligible=%s eligible_directions=%s selected=%s omitted_directions=%s",
             len(snapshots),

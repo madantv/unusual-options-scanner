@@ -56,6 +56,7 @@ class Settings:
     mock_cycles: int = 0
     data_dir: str = "data"
     discord_webhook: str = ""
+    discord_0dte_webhook: str = ""
     log_level: str = "INFO"
     core_universe: set[str] = field(default_factory=lambda: set(CORE_UNIVERSE))
     in_play: set[str] = field(default_factory=set)
@@ -135,6 +136,7 @@ def load_settings() -> Settings:
         mock_cycles=int(os.getenv("UOA_MOCK_CYCLES", "0")),
         data_dir=os.getenv("DATA_DIR", "data"),
         discord_webhook=os.getenv("DISCORD_UNUSUAL_OPTIONS_WEBHOOK", ""),
+        discord_0dte_webhook=os.getenv("DISCORD_0DTE_WEBHOOK", "").strip(),
         log_level=os.getenv("LOG_LEVEL", "INFO"),
         core_universe=core,
         in_play=csv_set(os.getenv("UOA_IN_PLAY", "")),

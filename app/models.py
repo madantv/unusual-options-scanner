@@ -73,6 +73,7 @@ class OptionSnapshot:
     quote_time: Optional[datetime] = None
     last_trade_time: Optional[datetime] = None
     last_trade_price: Optional[float] = None
+    underlying_prev_close: Optional[float] = None  # previous session's close, for the day's move (R7)
 
     @property
     def vol_oi(self) -> Optional[float]:

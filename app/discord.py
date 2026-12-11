@@ -1,9 +1,9 @@
 import logging
 import time
 
+from .card_context import context_line
 from .models import Alert, OptionSide, format_strike
 from .pricing import spxw_price_context
-from .trade_side import side_label
 
 LOG = logging.getLogger(__name__)
 
@@ -74,10 +74,6 @@ class DiscordNotifier:
                 {"name": "Underlying", "value": "n/a" if snap.underlying_price is None else f"${snap.underlying_price:.2f}", "inline": True},
                 {"name": "Combined Est. Activity", "value": f"${alert.estimated_premium:,.0f}", "inline": True},
             ]
-            if side_label(alert.trade_side):
-                fields.append({"name": "Trade Side", "value": side_label(alert.trade_side), "inline": True})
-            if alert.rel_volume is not None:
-                fields.append({"name": "Vs Normal", "value": rel_volume_label(alert.rel_volume), "inline": True})
         else:
             fields = [
                 {"name": "Contract", "value": f"{snap.contract.display} | {snap.contract.dte}DTE", "inline": True},
@@ -87,10 +83,8 @@ class DiscordNotifier:
             ]
         if alert.alert_type == "contract":
             fields.append({"name": "Estimated Activity", "value": f"${alert.estimated_premium:,.0f}", "inline": True})
-            if side_label(alert.trade_side):
-                fields.append({"name": "Trade Side", "value": side_label(alert.trade_side), "inline": True})
-            if alert.rel_volume is not None:
-                fields.append({"name": "Vs Normal", "value": rel_volume_label(alert.rel_volume), "inline": True})
+        if context_line(alert):
+            fields.append({"name": "Context", "value": context_line(alert), "inline": False})
         fields.append({"name": "ToS Symbol", "value": tos_symbols(alert), "inline": False})
         if snap.contract.symbol == "SPX":
             fields.append({"name": "SPXW Price Context", "value": spxw_price_context(snap), "inline": False})
@@ -131,28 +125,22 @@ class DiscordNotifier:
                 ratio = None if oi <= 0 else volume / oi
                 detail = (f"🧩 {len(alert.grouped_contracts)}-strike cluster (est.) · {strike_text} · {contract.dte} DTE"
                           f" · Est. ${alert.estimated_premium:,.0f}")
-                if side_label(alert.trade_side):
-                    detail += f" · {side_label(alert.trade_side)}"
-                if alert.rel_volume is not None:
-                    detail += f" · {rel_volume_label(alert.rel_volume)}"
             else:
                 volume = snap.volume
                 oi = snap.open_interest
                 ratio = snap.vol_oi
                 detail = f"{format_strike(contract.strike)}{'C' if side == 'CALL' else 'P'} · {contract.dte} DTE · Est. ${alert.estimated_premium:,.0f}"
-                if side_label(alert.trade_side):
-                    detail += f" · {side_label(alert.trade_side)}"
-                if alert.rel_volume is not None:
-                    detail += f" · {rel_volume_label(alert.rel_volume)}"
             ratio_text = "n/a" if ratio is None else f"{ratio:.2f}x"
             whale_label = " · LONG-DATED" if alert.long_dated_whale else ""
             underlying_label = "Index" if contract.symbol == "SPX" else "Stock"
             contract_root = contract.display.split(" ", 1)[0]
             root_label = f"{contract_root} " if contract.symbol == "SPX" else ""
             price_line = f"\n{spxw_price_context(snap)}" if contract.symbol == "SPX" else ""
+            context = f"{context_line(alert)}\n" if context_line(alert) else ""
             sections.append(
                 f"**{marker}{side_marker} {contract.symbol} {side} · {alert.severity.value}{whale_label}**\n"
                 f"{root_label}{detail}\n"
+                f"{context}"
                 f"Vol {volume:,} / OI {oi:,} · {ratio_text} · {underlying_label} {spot}{price_line}\n"
                 f"ToS {tos_symbols(alert)}"
             )
@@ -168,7 +156,3 @@ class DiscordNotifier:
             }],
         }
 
-
-def rel_volume_label(rel_volume: float) -> str:
-    """e.g. '3.4× normal': the ticker's same-side volume against its own normal by this time of day."""
-    return f"{rel_volume:.1f}× normal"

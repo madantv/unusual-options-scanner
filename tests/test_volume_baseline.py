@@ -118,7 +118,7 @@ class ScoringAndOutputTests(unittest.TestCase):
         notifier = DiscordNotifier("")
         self.assertIn("3.4× normal", notifier.group_payload([alert])["embeds"][0]["description"])
         fields = {f["name"]: f["value"] for f in notifier.payload(alert)["embeds"][0]["fields"]}
-        self.assertEqual(fields["Vs Normal"], "3.4× normal")
+        self.assertIn("3.4× normal", fields["Context"])
         self.assertEqual(alert_record(alert, "main", at(TODAY, 12, 30))["rel_volume"], 3.4)
 
     def test_unknown_ratio_is_not_shown(self):

@@ -166,6 +166,12 @@ Each card gets one line:
 - underlying's move today (`AAPL −1.8%`)
 - trade side (R2) and relative volume (R6), when available
 
+*(Done: `app/card_context.py`.)* Example: `4.2% OTM · Δ +0.32 · AAPL -1.8% today · 🟢 bought at ask (est.) · 3.4× normal`.
+The day's move uses the chain's previous close (`underlying.close`) against the spot shown on the
+card. Parts with missing data are left out. Trade side and relative volume moved from the detail
+line into this line, and on single cards a "Context" field replaces the separate Trade Side and
+Vs Normal fields. For a cluster the line describes its lead contract.
+
 ### R8 (P2): Next-day open interest confirmation
 
 - R8.1 At 09:00 local, fetch OI for every contract alerted the previous session.

@@ -10,7 +10,7 @@ def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds
     min_volume = thresholds.min_volume_0dte if snapshot.contract.dte == 0 else thresholds.min_volume
     min_delta = thresholds.min_5m_volume_increase_0dte if snapshot.contract.dte == 0 else thresholds.min_5m_volume_increase
     premium = estimated_premium(snapshot, volume_delta_5m)
-    ratio = snapshot.vol_oi
+    ratio = scored_vol_oi(snapshot, thresholds)
     trade_side = classify_trade_side(snapshot)
     # With UOA_REQUIRE_AGGRESSOR, flow not seen bought can't be a whale or EXTREME.
     capped = thresholds.require_aggressor and trade_side not in BUYER_SIDES
@@ -102,6 +102,14 @@ def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds
                  long_dated_whale=long_dated_whale, trade_side=trade_side,
                  filter_reason=filter_reason(snapshot, thresholds),
                  premium_tier=thresholds.premium_tier(premium), rel_volume=rel_volume, iv_change=iv_change)
+
+
+def scored_vol_oi(snapshot: OptionSnapshot, thresholds: Thresholds) -> float | None:
+    """The vol/OI ratio used for scoring. With R21 on, 0DTE gets none: its open interest is
+    yesterday's count, so same-day trading in and out inflates the ratio. Cards still show it."""
+    if thresholds.zero_dte_ignore_vol_oi and snapshot.contract.dte == 0:
+        return None
+    return snapshot.vol_oi
 
 
 def is_long_dated_whale(snapshot: OptionSnapshot, premium: float, ratio: float | None, thresholds: Thresholds) -> bool:

@@ -87,6 +87,7 @@ class Thresholds:
     rel_volume_min: float = 3.0
     iv_rise_min: float = 2.0
     extreme_min_confirmations: int = 2  # R14.1
+    zero_dte_ignore_vol_oi: bool = False  # R21: on 0DTE, OI is yesterday's, so vol/OI measures churn
 
     def __post_init__(self) -> None:
         tiers = (self.premium_large, self.premium_major, self.premium_whale, self.premium_extreme_whale)
@@ -194,6 +195,7 @@ def load_settings() -> Settings:
         rel_volume_min=float(os.getenv("UOA_REL_VOLUME_MIN", "3.0")),
         iv_rise_min=float(os.getenv("UOA_IV_RISE_MIN", "2.0")),
         extreme_min_confirmations=int(os.getenv("UOA_EXTREME_MIN_CONFIRMATIONS", "2")),
+        zero_dte_ignore_vol_oi=os.getenv("UOA_0DTE_IGNORE_VOL_OI", "false").lower() in {"1", "true", "yes"},
     )
     etf_t = replace(
         t,

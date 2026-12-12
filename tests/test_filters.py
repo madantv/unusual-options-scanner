@@ -5,7 +5,8 @@ from zoneinfo import ZoneInfo
 
 from app import outcome_report, performance_report
 from app.config import Settings, Thresholds
-from app.filters import SPREAD, STOCK_LIKE, WIDE_SPREAD, extrinsic_share, filter_reason, mark_spread_legs, spread_pct
+from app.filters import (RATIO_SPREAD, SPREAD, STOCK_LIKE, WIDE_SPREAD, extrinsic_share, filter_reason,
+                         mark_spread_legs, spread_pct)
 from app.models import Alert, OptionContract, OptionSide, OptionSnapshot, Severity, TradeSide
 from app.trade_side import classify_trade_side
 from app.rules import evaluate_contract
@@ -133,9 +134,6 @@ class ReportTests(unittest.TestCase):
         self.assertIn("filtered", text.split("by route (incl. filtered)")[1])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 WEEKLY = date(2026, 12, 18)
 BOUGHT, SOLD, MIDPOINT = 3.10, 2.90, 3.00  # last print against a 2.90 x 3.10 quote
@@ -216,3 +214,79 @@ class SpreadLegTests(unittest.TestCase):
         self.assertEqual(load_settings().spread_max_volume_diff, 0.10)
         with patch.dict("os.environ", {"UOA_SPREAD_MAX_VOLUME_DIFF": "0.2"}):
             self.assertEqual(load_settings().spread_max_volume_diff, 0.2)
+
+
+def reasons(alerts, moves, ratio=True, max_diff=MAX_DIFF):
+    """Strike -> filter reason for each alert, with R19 ratio matching on or off."""
+    return {alert.snapshot.contract.strike: alert.filter_reason
+            for alert in mark_spread_legs(alerts, moves, max_diff, ratio_spreads=ratio)}
+
+
+class RatioSpreadTests(unittest.TestCase):
+    """R19: legs traded 1:2 on one expiry (ratio spreads, butterflies) are held back when turned on."""
+
+    def test_off_by_default_keeps_a_ratio_leg(self):
+        bought, sold = leg(600, BOUGHT), leg(610, SOLD)
+        self.assertEqual(reasons([leg_alert(bought)], [(bought, 1000), (sold, 2000)], ratio=False), {600: ""})
+        self.assertEqual(held_back([leg_alert(bought)], [(bought, 1000), (sold, 2000)]), [])
+
+    def test_one_by_two_ratio_spread_is_held_back(self):
+        bought, sold = leg(600, BOUGHT), leg(610, SOLD)
+        self.assertEqual(reasons([leg_alert(bought)], [(bought, 1000), (sold, 2000)]), {600: RATIO_SPREAD})
+
+    def test_doubled_leg_is_held_back_too(self):
+        bought, sold = leg(600, BOUGHT, ), leg(610, SOLD)
+        self.assertEqual(reasons([leg_alert(sold, delta=2000)], [(bought, 1000), (sold, 2000)]), {610: RATIO_SPREAD})
+
+    def test_butterfly_holds_back_wings_and_body(self):
+        low, body, high = leg(600, BOUGHT), leg(610, SOLD), leg(620, BOUGHT)
+        moves = [(low, 1000), (body, 2000), (high, 1000)]
+        alerts = [leg_alert(low), leg_alert(body, delta=2000), leg_alert(high)]
+        self.assertEqual(reasons(alerts, moves), {600: RATIO_SPREAD, 610: RATIO_SPREAD, 620: RATIO_SPREAD})
+
+    def test_ratio_must_be_two_within_the_setting(self):
+        bought, sold = leg(600, BOUGHT), leg(610, SOLD)
+        self.assertEqual(reasons([leg_alert(bought)], [(bought, 1000), (sold, 1850)]), {600: RATIO_SPREAD})
+        self.assertEqual(reasons([leg_alert(bought)], [(bought, 1000), (sold, 1500)]), {600: ""})
+        self.assertEqual(reasons([leg_alert(bought)], [(bought, 1000), (sold, 3000)]), {600: ""})
+
+    def test_one_to_one_match_stays_a_plain_spread(self):
+        bought, sold = leg(600, BOUGHT), leg(610, SOLD)
+        self.assertEqual(reasons([leg_alert(bought)], [(bought, 1000), (sold, 1000)]), {600: SPREAD})
+
+    def test_same_side_ladder_is_not_a_ratio_spread(self):
+        first, second = leg(600, BOUGHT), leg(610, BOUGHT)
+        self.assertEqual(reasons([leg_alert(first)], [(first, 1000), (second, 2000)]), {600: ""})
+
+    def test_rolls_and_other_expiries_stay_one_to_one(self):
+        closing, opening = leg(600, SOLD), leg(600, BOUGHT, expiry=date(2026, 12, 24))
+        self.assertEqual(reasons([leg_alert(opening)], [(closing, 2000), (opening, 1000)]), {600: ""})
+        other = leg(610, SOLD, expiry=date(2026, 12, 24))
+        bought = leg(600, BOUGHT)
+        self.assertEqual(reasons([leg_alert(bought)], [(bought, 1000), (other, 2000)]), {600: ""})
+
+    def test_calls_against_puts_never_match(self):
+        call, put = leg(610, BOUGHT), leg(590, SOLD, side=OptionSide.PUT)
+        self.assertEqual(reasons([leg_alert(call)], [(call, 1000), (put, 2000)]), {610: ""})
+
+    def test_setting_from_env(self):
+        from app.config import load_settings
+        self.assertFalse(load_settings().ratio_spreads_enabled)
+        with patch.dict("os.environ", {"UOA_RATIO_SPREADS_ENABLED": "true"}):
+            self.assertTrue(load_settings().ratio_spreads_enabled)
+
+    def test_scanner_passes_the_setting_and_logs_ratio_legs(self):
+        from app.scanner import Scanner
+        from app.config import Settings
+        bought, sold = leg(600, BOUGHT), leg(610, SOLD)
+        scanner = Scanner.__new__(Scanner)
+        scanner.log_filtered = Mock()
+        for enabled, kept in ((False, 1), (True, 0)):
+            scanner.settings = Settings(ratio_spreads_enabled=enabled)
+            result = scanner.hold_back_spreads([leg_alert(bought)], [(bought, 1000), (sold, 2000)])
+            self.assertEqual(len(result), kept)
+        self.assertEqual(scanner.log_filtered.call_args.args[0].filter_reason, RATIO_SPREAD)
+
+
+if __name__ == "__main__":
+    unittest.main()

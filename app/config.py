@@ -137,6 +137,7 @@ class Settings:
     calibration_enabled: bool = True  # R16: weekly calibration card, Fridays
     calibration_hour: int = 16
     calibration_minute: int = 45
+    ratio_spreads_enabled: bool = False  # R19: hold back 1:2 legs; off until counted on tape
     daily_report_enabled: bool = True
     daily_report_hour: int = 16
     daily_report_minute: int = 5
@@ -244,6 +245,7 @@ def load_settings() -> Settings:
         calibration_enabled=os.getenv("UOA_CALIBRATION_ENABLED", "true").lower() not in {"0", "false", "no"},
         calibration_hour=int(os.getenv("UOA_CALIBRATION_HOUR", "16")),
         calibration_minute=int(os.getenv("UOA_CALIBRATION_MINUTE", "45")),
+        ratio_spreads_enabled=os.getenv("UOA_RATIO_SPREADS_ENABLED", "false").lower() in {"1", "true", "yes"},
         daily_report_enabled=os.getenv("UOA_DAILY_REPORT_ENABLED", "true").lower() not in {"0", "false", "no"},
         daily_report_hour=int(os.getenv("UOA_DAILY_REPORT_HOUR", "16")),
         daily_report_minute=int(os.getenv("UOA_DAILY_REPORT_MINUTE", "5")),

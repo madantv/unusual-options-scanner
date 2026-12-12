@@ -132,6 +132,8 @@ class Settings:
     max_whales_per_cycle: int = 3
     min_card_premium: float = 150_000
     daily_card_budget: int = 60  # R14.2: cards a trading day across all channels; 0 = off
+    tape_enabled: bool = True  # R15.1: record each scan for replay
+    tape_keep_days: int = 30
     daily_report_enabled: bool = True
     daily_report_hour: int = 16
     daily_report_minute: int = 5
@@ -234,6 +236,8 @@ def load_settings() -> Settings:
         max_whales_per_cycle=max(0, int(os.getenv("UOA_MAX_WHALES_PER_CYCLE", "3"))),
         min_card_premium=max(150_000, float(os.getenv("UOA_MIN_CARD_PREMIUM", "150000"))),
         daily_card_budget=max(0, int(os.getenv("UOA_DAILY_CARD_BUDGET", "60"))),
+        tape_enabled=os.getenv("UOA_TAPE_ENABLED", "true").lower() not in {"0", "false", "no"},
+        tape_keep_days=max(1, int(os.getenv("UOA_TAPE_KEEP_DAYS", "30"))),
         daily_report_enabled=os.getenv("UOA_DAILY_REPORT_ENABLED", "true").lower() not in {"0", "false", "no"},
         daily_report_hour=int(os.getenv("UOA_DAILY_REPORT_HOUR", "16")),
         daily_report_minute=int(os.getenv("UOA_DAILY_REPORT_MINUTE", "5")),

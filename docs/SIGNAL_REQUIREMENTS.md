@@ -1,6 +1,11 @@
 # Signal Quality Requirements
 
-Status: proposed · Date: 2026-12-10 · Owner: scanner
+Status: living document · R1–R15 done, R16–R19 proposed · Started 2026-12-10 · Updated 2026-12-12 ·
+Owner: scanner
+
+How this document is kept: every new requirement gets a section here before its code is written,
+marked *(proposed)*. It is marked *(done: …)* in the same change that ships it, with notes on
+what was measured and what was left out. New settings go in the table in section 4.
 
 ## 1. Background
 
@@ -314,6 +319,46 @@ and replays a day under any settings, for G4.
 - Limits: replay can't go below the tape's recording floor, has no earnings tags (R10) or put/call
   cards (R11), and P&L covers only contracts that were also sent live.
 
+### R16 (P1): Weekly calibration card *(proposed)*
+
+G4 asks for thresholds tuned from outcomes. R1 records them and R15 can replay any day, but
+nothing turns the two into a recommendation.
+
+- R16.1 After Friday's scorecard, post one card to #daily-recap covering the week: cards a day and
+  EXTREME share against G1/G2, and close results by severity, trade side, channel and filter reason.
+- R16.2 Replay the week's tapes (R15) with a few values each for `UOA_DAILY_CARD_BUDGET`,
+  `UOA_EXTREME_MIN_CONFIRMATIONS` and `UOA_SPREAD_MAX_VOLUME_DIFF`. Show the values that meet G1 and
+  G2 with the best close win rate, next to the current ones.
+- R16.3 Suggestions only: the card never changes settings. Score at the close, not the peak,
+  which flatters every group.
+- R16.4 Skip a suggestion when fewer than 3 days of tape or 50 measured signals back it, and say so.
+
+### R17 (P1): Decide earnings scoring (R10.3) *(proposed)*
+
+- R17.1 After 10 trading days with tags, compare close results for alerts with and without
+  `catalyst`, by severity.
+- R17.2 If tagged flow does clearly better, count earnings before expiry as an R14.1 confirmation.
+  If it does worse or the same, leave scoring alone and keep the tag as context. Check with replay.
+- R17.3 Record the decision and the numbers behind it here.
+
+### R18 (P2): What to do with sold flow *(proposed)*
+
+Open question since R2. Flow sold at the bid is often premium selling, not a bet the contract rises.
+
+- R18.1 Measure close results for `SELL`/`LEAN_SELL` against bought flow over 10 trading days.
+- R18.2 Then choose one: keep it as today; label it "sold, likely premium selling" and never
+  EXTREME; give it its own channel; or drop it. Replay the choice before shipping it.
+
+### R19 (P2): Unequal-size multi-leg orders *(proposed)*
+
+R12.5 matches legs of the same size, so butterflies (1:2:1) and ratio spreads (1:2) still post
+their legs as one-way flow.
+
+- R19.1 Extend the spread match to legs whose 5-minute volume is in a 1:2 ratio (within
+  `UOA_SPREAD_MAX_VOLUME_DIFF`), on one expiry, with the doubled leg on the opposite side.
+- R19.2 Count how often it would fire on a week of tape before turning it on, since dense 0DTE
+  ladders make chance 1:2 matches more likely than chance 1:1 ones.
+
 ## 4. Settings summary
 
 | Setting | Req | Default |
@@ -321,10 +366,17 @@ and replays a day under any settings, for G4.
 | `UOA_REQUIRE_AGGRESSOR` | R2.4 | `false` |
 | `UOA_LONG_DTE_WHALE_MIN_VOL_OI` | R3.1 | `1.0` |
 | `UOA_MAX_WHALES_PER_CYCLE` | R3.2 | `3` |
-| `UOA_CLUSTER_MAX_STRIKE_GAP_PCT` | R5.1 | existing |
-| `UOA_CLUSTER_MIN_CONTRACTS` | R5.2 | existing |
-| `UOA_MIN_REL_VOLUME` | R6.3 | `3.0` |
-| `UOA_IV_JUMP_POINTS` | R9.3 | `2.0` |
+| `UOA_CLUSTER_MAX_STRIKE_GAP_PCT` | R5.1 | `0.025` |
+| `UOA_CLUSTER_MIN_CONTRACTS` | R5.2 | `3` |
+| `UOA_REL_VOLUME_MIN` | R6.3 | `3.0` |
+| `UOA_OI_CHECK_ENABLED`, `UOA_OI_CHECK_HOUR`, `UOA_OI_CHECK_MINUTE` | R8 | `true`, `9`, `0` |
+| `UOA_IV_RISE_MIN` | R9.3 | `2.0` |
+| `UOA_EARNINGS_ENABLED`, `UOA_EARNINGS_HORIZON_DAYS` | R10.1 | `true`, `45` |
+| `UOA_PUT_CALL_ENABLED`, `UOA_PUT_CALL_MIN_Z`, `UOA_PUT_CALL_MIN_VOLUME` | R11 | `true`, `2.0`, `2000` |
+| `UOA_MIN_EXTRINSIC_SHARE` | R12.1 | `0.10` |
+| `UOA_MAX_SPREAD_PCT` | R12.2 | `0.40` |
+| `UOA_SPREAD_MAX_VOLUME_DIFF` | R12.5 | `0.10` |
+| `DISCORD_*_WEBHOOK`, `UOA_INDEX_FLOW_SYMBOLS` | R13 | see README |
 | `UOA_EXTREME_MIN_CONFIRMATIONS` | R14.1 | `2` |
 | `UOA_DAILY_CARD_BUDGET` | R14.2 | `60` |
 | `UOA_TAPE_ENABLED` | R15.1 | `true` |
@@ -339,16 +391,19 @@ New settings go in `app/config.py`, `.env.example` and the README, in the same c
 - No extra paid data feeds.
 - Every requirement ships with unit tests and keeps the existing suite green.
 
-## 6. Suggested order
+## 6. Build order
 
-1. R1 outcome tracking (starts collecting evidence immediately)
-2. R3 + R4 whale rules and tier fix
-3. R2 trade side
-4. R7 context line, then R5 sweeps, then R6 relative volume
-5. R8–R11, guided by what R1 shows
+Shipped, in order (PRs #5–#25): R1, R3, R2, R12, R4, R5, R6, R7, R8, R9, R10, R11, R13, R12.5, R14, R15.
+
+Next:
+1. Let R14 and R15 run a week, then check the tape size (`taped=` per scan) and the cards a day.
+2. R16 weekly calibration card, once a week of tape exists.
+3. R17 and R18, which need 10 trading days of outcomes.
+4. R19, after a week of tape shows how often it would fire.
 
 ## 7. Open questions
 
-- Should SELL-side flow be dropped or shown in a separate channel?
-- Which earnings calendar source (R10)?
-- Should the follow-up posts (R8) go to the same channel as the original alert?
+- Should SELL-side flow be dropped or shown in a separate channel? Proposed as R18.
+- ~~Which earnings calendar source (R10)?~~ Nasdaq's public calendar (R10 notes).
+- ~~Should the follow-up posts (R8) go to the same channel as the original alert?~~ No: they go to
+  #follow-ups (R13).

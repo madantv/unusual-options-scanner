@@ -13,7 +13,7 @@ from .outcomes import FILTERED_ROUTE, HORIZONS, MISSED, AlertLog
 GROUPINGS = ("severity", "group", "dte_bucket", "side", "trade_side", "opened", "earnings_before_expiry")
 # Moves smaller than this (in %) are noise for that horizon and count as neither hit nor miss.
 # Wider for longer horizons, since prices drift further by chance over more time.
-DEAD_ZONE_PCT = {"1h": 0.15, "close": 0.25, "1d": 0.5, "5d": 1.0}
+DEAD_ZONE_PCT = {"15m": 0.05, "30m": 0.10, "1h": 0.15, "close": 0.25, "1d": 0.5, "5d": 1.0}
 
 
 def dte_bucket(dte: int) -> str:

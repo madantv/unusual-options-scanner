@@ -12,7 +12,11 @@ LOG = logging.getLogger(__name__)
 MARKET_CLOSE = time(16, 0)
 # Capture a horizon only this soon after its target time; later readings would not be that horizon's price.
 MAX_FILL_LATENESS = timedelta(minutes=20)
-HORIZONS = ("1h", "close", "1d", "5d")
+# Short horizons get a tighter window: live fills ran at most ~4 minutes late (Dec 11).
+SHORT_FILL_LATENESS = timedelta(minutes=5)
+# 15m and 30m (R20.1): 0DTE signals mostly peak within the hour and fade by the close.
+HORIZONS = ("15m", "30m", "1h", "close", "1d", "5d")
+FILL_LATENESS = {"15m": SHORT_FILL_LATENESS, "30m": SHORT_FILL_LATENESS}
 MISSED = "missed"
 # Route recorded for signals the false-signal filters held back instead of sending.
 FILTERED_ROUTE = "filtered"
@@ -72,6 +76,8 @@ def add_weekdays(day: datetime, count: int) -> datetime:
 def horizon_targets(sent_at: datetime) -> dict[str, datetime]:
     close = sent_at.replace(hour=MARKET_CLOSE.hour, minute=MARKET_CLOSE.minute, second=0, microsecond=0)
     return {
+        "15m": min(sent_at + timedelta(minutes=15), close),
+        "30m": min(sent_at + timedelta(minutes=30), close),
         "1h": min(sent_at + timedelta(hours=1), close),
         "close": close,
         "1d": add_weekdays(close, 1),
@@ -87,7 +93,7 @@ def due_horizons(record: dict, now: datetime) -> tuple[list[str], list[str]]:
     for horizon in HORIZONS:
         if horizon in filled or now < targets[horizon]:
             continue
-        if now - targets[horizon] <= MAX_FILL_LATENESS:
+        if now - targets[horizon] <= FILL_LATENESS.get(horizon, MAX_FILL_LATENESS):
             due.append(horizon)
         else:
             missed.append(horizon)

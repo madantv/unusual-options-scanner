@@ -382,7 +382,9 @@ but a median of −22% after 1 hour and **−70% at the close**. Signals with 1+
 0DTE, not the label. The scorecard's peak flatters 0DTE most, and the close is the wrong yardstick
 for a contract that expires that day.
 
-- R20.1 Record 15-minute and 30-minute outcomes as well as 1 hour and the close. 44 of 126 0DTE
+- R20.1 *(done: `app/outcomes.py`)* Record 15-minute and 30-minute outcomes as well as 1 hour
+  and the close, kept only if read within 5 minutes of their time (Dec 11 fills ran at most
+  ~4 minutes late). 44 of 126 0DTE
   signals peaked within 15 minutes, 57 within 30, 72 within an hour.
 - R20.2 Score 0DTE at a short horizon (30 minutes unless week-1 data says otherwise) in the
   scorecard and the R16 card, with the close shown beside it.
@@ -451,15 +453,14 @@ New settings go in `app/config.py`, `.env.example` and the README, in the same c
 
 ## 6. Build order
 
-Shipped, in order (PRs #5–#28): R1, R3, R2, R12, R4, R5, R6, R7, R8, R9, R10, R11, R13, R12.5, R14, R15, R16, R19 (off).
+Shipped, in order (PRs #5–#30): R1, R3, R2, R12, R4, R5, R6, R7, R8, R9, R10, R11, R13, R12.5, R14, R15, R16, R19 (off), R20.1.
 
 Next:
 1. Let R14 and R15 run a week, then check the tape size (`taped=` per scan) and the cards a day.
 2. Read the first R16 calibration card (Friday, Dec 18) before changing any setting.
 3. R17 and R18, which need 10 trading days of outcomes.
 4. Count R19 on a week of tape (`--set UOA_RATIO_SPREADS_ENABLED=true --compare`), then decide whether to turn it on.
-5. R20.1 (record 15- and 30-minute outcomes) as soon as possible, since every later 0DTE decision
-   needs those prices and they can't be recovered for days already past.
+5. R20.1 is recording 15- and 30-minute outcomes from Dec 14; days before that have none.
 6. R21 and R22 with week-1 replays; R20.2–R20.4 after 10 trading days.
 
 Note: the ticker volume baseline (`rel_volume`) needs 5 complete days of history and started on

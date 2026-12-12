@@ -13,6 +13,7 @@ from app.outcomes import (
     AlertLog,
     OutcomeTracker,
     alert_record,
+    HORIZONS,
     due_horizons,
     horizon_targets,
     quote_symbol,
@@ -68,13 +69,35 @@ class HorizonTests(unittest.TestCase):
         self.assertEqual(horizon_targets(late)["1h"], late.replace(hour=16, minute=0))
 
     def test_due_within_window_and_missed_after(self):
-        self.assertEqual(due_horizons(record(), SENT + timedelta(minutes=30)), ([], []))
-        self.assertEqual(due_horizons(record(), SENT + timedelta(hours=1, minutes=5)), (["1h"], []))
-        self.assertEqual(due_horizons(record(), SENT + timedelta(hours=2)), ([], ["1h"]))
+        filled_short = record(**{"15m": {"underlying": 190.0}, "30m": {"underlying": 190.0}})
+        self.assertEqual(due_horizons(filled_short, SENT + timedelta(minutes=50)), ([], []))
+        self.assertEqual(due_horizons(filled_short, SENT + timedelta(hours=1, minutes=5)), (["1h"], []))
+        self.assertEqual(due_horizons(filled_short, SENT + timedelta(hours=2)), ([], ["1h"]))
+
+    def test_short_horizons_target_15_and_30_minutes(self):
+        # R20.1: 0DTE signals mostly peak within the hour, so record earlier prices too
+        targets = horizon_targets(SENT)
+        self.assertEqual(targets["15m"], SENT + timedelta(minutes=15))
+        self.assertEqual(targets["30m"], SENT + timedelta(minutes=30))
+        late = SENT.replace(hour=15, minute=50)
+        self.assertEqual(horizon_targets(late)["15m"], late.replace(hour=16, minute=0))
+        self.assertEqual(horizon_targets(late)["30m"], late.replace(hour=16, minute=0))
+
+    def test_short_horizons_have_a_tight_fill_window(self):
+        # a 15-minute price read 20 minutes late would really be a 35-minute price
+        self.assertEqual(due_horizons(record(), SENT + timedelta(minutes=19)), (["15m"], []))
+        self.assertEqual(due_horizons(record(), SENT + timedelta(minutes=21)), ([], ["15m"]))
+        self.assertEqual(due_horizons(record(), SENT + timedelta(minutes=34)), (["30m"], ["15m"]))
+        self.assertEqual(due_horizons(record(), SENT + timedelta(minutes=36)), ([], ["15m", "30m"]))
+
+    def test_horizons_are_in_time_order(self):
+        targets = horizon_targets(SENT)
+        self.assertEqual(list(HORIZONS), sorted(HORIZONS, key=lambda h: targets[h]))
 
     def test_filled_horizons_are_not_due_again(self):
         rec = record(**{"1h": {"underlying": 191.0}})
-        self.assertEqual(due_horizons(rec, SENT + timedelta(hours=1, minutes=5)), ([], []))
+        due, missed = due_horizons(rec, SENT + timedelta(hours=1, minutes=5))
+        self.assertNotIn("1h", due + missed)
 
 
 class TrackerTests(unittest.TestCase):
@@ -166,6 +189,13 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(outcome_report.is_hit("CALL", -0.6, "close"))
         self.assertTrue(outcome_report.is_hit("PUT", -0.6, "close"))
         self.assertFalse(outcome_report.is_hit("PUT", 0.6, "close"))
+
+    def test_report_covers_short_horizons(self):
+        text = outcome_report.report([record(**{"15m": {"underlying": 191.0}, "30m": {"underlying": 189.0}})])
+        self.assertIn("[15m] by severity", text)
+        self.assertIn("[30m] by severity", text)
+        self.assertIsNone(outcome_report.is_hit("CALL", 0.04, "15m"))
+        self.assertTrue(outcome_report.is_hit("CALL", 0.06, "15m"))
 
     def test_is_hit_dead_zone_widens_with_horizon(self):
         self.assertIsNone(outcome_report.is_hit("CALL", 0.1, "1h"))

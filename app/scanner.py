@@ -7,6 +7,7 @@ from datetime import datetime, time as clock_time
 from zoneinfo import ZoneInfo
 
 from .aggregation import cluster_alerts
+from .card_budget import OVER_BUDGET, CardBudget, budget_allows
 from .filters import mark_spread_legs
 from .catalysts import EarningsCalendar, catalyst_tag
 from .channels import FOLLOWUPS, RECAP, SENTIMENT, STATUS, build_notifiers, route_alerts
@@ -47,6 +48,7 @@ class Scanner:
         self.status = StatusReporter(self.notifiers.get(STATUS))
         self.rolling = RollingState(os.path.join(settings.data_dir, "option_volume_baseline.json"))
         self.deduper = AlertDeduper(os.path.join(settings.data_dir, "alert_state.json"))
+        self.card_budget = CardBudget(os.path.join(settings.data_dir, "card_budget.json"))
         self.daily_report = DailyOptionsReport(
             os.path.join(settings.data_dir, "daily_options_report.json"),
             settings.daily_report_top_count,
@@ -162,7 +164,7 @@ class Scanner:
                 ticker_cooldown(alert, self.settings),
             )
         ]
-        selected = select_alerts(eligible, self.settings.max_whales_per_cycle)
+        selected = self.within_budget(select_alerts(eligible, self.settings.max_whales_per_cycle), now)
         eligible_directions = {ticker_dedupe_key(alert) for alert in eligible if not alert.long_dated_whale}
         selected_directions = {ticker_dedupe_key(alert) for alert in selected if not alert.long_dated_whale}
         sent_at = datetime.now(ZoneInfo(self.settings.timezone))
@@ -170,6 +172,7 @@ class Scanner:
             for offset in range(0, len(routed), ALERTS_PER_CARD):
                 group = routed[offset:offset + ALERTS_PER_CARD]
                 if notifier.send_group(group):
+                    self.card_budget.spend(now, len(group))
                     self.log_sent(group, route, sent_at)
                     for alert in group:
                         self.deduper.mark_ticker(ticker_dedupe_key(alert), now_ts)
@@ -220,6 +223,18 @@ class Scanner:
                     self.put_call_alerts.mark(shift, today)
                 except OSError as exc:
                     LOG.warning("could not save put/call state: %s", exc)
+
+    def within_budget(self, alerts, now: datetime):
+        """Alerts that fit today's card budget (R14.2), strongest first. The rest are logged as
+        filtered (over_budget) and not marked sent."""
+        budget, used = self.settings.daily_card_budget, self.card_budget.used(now)
+        kept = []
+        for alert in sorted(alerts, key=alert_rank, reverse=True):
+            if budget_allows(alert.severity, used + len(kept), budget):
+                kept.append(alert)
+            else:
+                self.log_filtered(replace(alert, filter_reason=OVER_BUDGET))
+        return kept
 
     def hold_back_spreads(self, alerts, moves):
         """Drop alerts that look like one leg of a spread or roll (R12.5) and log them as filtered."""

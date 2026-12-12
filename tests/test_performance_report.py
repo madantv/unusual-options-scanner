@@ -91,6 +91,12 @@ class PayloadTests(unittest.TestCase):
         card = pr.scorecard([rec(option_symbol="A", close=2.5, peak=None)], DAY)
         self.assertEqual((len(card["peak"]), len(card["close"])), (0, 1))
 
+    def test_overview_shows_card_count_and_extreme_share_against_goals(self):
+        records = [rec(option_symbol="A", close=3.0, severity="EXTREME"), rec(option_symbol="B", close=1.0),
+                   rec(option_symbol="C", close=1.0), rec(option_symbol="D", close=1.0)]
+        overview = pr.payload(records, date(2026, 12, 11))["embeds"][0]["fields"][0]["value"]
+        self.assertTrue(overview.startswith("Cards: 4 (goal 20–60) · EXTREME 25% (goal under 10%)"))
+
     def test_payload_without_results_has_only_overview(self):
         embed = pr.payload([rec(close=None)], DAY)["embeds"][0]
         self.assertEqual([f["name"] for f in embed["fields"]], ["Overview"])

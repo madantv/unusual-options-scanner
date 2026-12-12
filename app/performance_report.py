@@ -23,6 +23,9 @@ CONTRACT_MULTIPLIER = 100
 STAKE_PER_SIGNAL = 1_000  # dollars, for the "equal stake" P&L line
 TOP_N = 3
 PEAK = "peak"
+# Goals from docs/SIGNAL_REQUIREMENTS.md: G1 cards a day, G2 EXTREME share.
+CARD_GOAL = (20, 60)
+EXTREME_GOAL_PCT = 10
 
 
 def entry_price(record: dict) -> float | None:
@@ -119,6 +122,14 @@ def result_lines(results: list[dict]) -> str:
     ) or "n/a"
 
 
+def card_mix(signals: list[dict]) -> str:
+    """R14.4: the day's card count and EXTREME share against goals G1 and G2."""
+    extreme = sum(1 for s in signals if s.get("severity") == "EXTREME")
+    share = extreme / len(signals) * 100 if signals else 0
+    return (f"Cards: {len(signals)} (goal {CARD_GOAL[0]}–{CARD_GOAL[1]}) · "
+            f"EXTREME {share:.0f}% (goal under {EXTREME_GOAL_PCT}%)")
+
+
 def results(signals: list[dict], horizon: str) -> list[dict]:
     return [r for r in (signal_result(s, horizon) for s in signals) if r]
 
@@ -128,7 +139,7 @@ def scorecard(records: list[dict], day: date) -> dict:
     signals = signals_for_day(records, day)
     peak = results(signals, PEAK)
     ranked = sorted(peak, key=lambda r: r["return_pct"], reverse=True)
-    return {"signals": len(signals), "peak": peak, "close": results(signals, "close"), "hour": results(signals, "1h"),
+    return {"signals": len(signals), "mix": card_mix(signals), "peak": peak, "close": results(signals, "close"), "hour": results(signals, "1h"),
             "filtered": results(signals_for_day(records, day, filtered=True), PEAK),
             "best": ranked[:TOP_N], "worst": ranked[::-1][:TOP_N]}
 
@@ -136,7 +147,7 @@ def scorecard(records: list[dict], day: date) -> dict:
 def payload(records: list[dict], day: date) -> dict:
     card = scorecard(records, day)
     peak_stats = summarize(card["peak"])
-    overview = (f"At peak: {summary_line(peak_stats)}\nAt close: {summary_line(summarize(card['close']))}"
+    overview = (f"{card['mix']}\nAt peak: {summary_line(peak_stats)}\nAt close: {summary_line(summarize(card['close']))}"
                 f"\nAfter 1h: {summary_line(summarize(card['hour']))}")
     if peak_stats["n"]:
         overview += (f"\nP&L at peak, 1 contract each: {money(peak_stats['pnl_contracts'])}"

@@ -112,6 +112,7 @@ class ScannerTests(unittest.TestCase):
         scanner.deduper = AlertDeduper(os.path.join(self.tmp.name, "state.json"))
         scanner.discord = Mock(send_group=Mock(return_value=True))
         scanner.notifiers = {"main": scanner.discord}
+        scanner.card_budget = Mock(used=Mock(return_value=0))
         scanner.alert_log = Mock()
         scanner.filtered_logged = set()
         return scanner

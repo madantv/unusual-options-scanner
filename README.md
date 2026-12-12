@@ -70,6 +70,8 @@ This is not the old stock scanner and does not import it at runtime. Schwab auth
 - Shows the contract's bid, ask and spread on each card ("💵 Bid $2.00 / Ask $2.10 · spread 5%"); cluster cards show their lead strike's quote. SPX cards keep their SPXW price context line, which already shows a fresh quote
 - Checks open interest each weekday at 09:00 ET (`UOA_OI_CHECK_*`): alerts whose contract's OI rose by at least half the volume seen at alert time are marked `opened: true` in the alert log, and a follow-up card lists them. Contracts that expired before the check are recorded as `opened: null`
 - Posts each contract once per trading day, in one channel: later scans of the same contract are skipped however much it grows, and a multi-strike cluster is posted only when it has a strike not yet posted that day
+- EXTREME needs confirmation beyond size (`UOA_EXTREME_MIN_CONFIRMATIONS`, default 2 of: bought at ask, ticker volume above normal, IV rising, extreme vol/OI); otherwise the card is HIGH
+- Posts at most `UOA_DAILY_CARD_BUDGET` cards a trading day (default 60; 0 = off). WATCH/UNUSUAL may use the first half, HIGH the first 80%, EXTREME all of it; alerts held back are logged as filtered (`over_budget`). The scorecard shows the day's card count and EXTREME share against the goals
 - Warms up on the first snapshot, ranks candidates, and sends at most three distinct tickers per cycle
 - Compresses grouped strikes into one summary and applies a 15-minute ticker-wide cooldown
 - Sends a persistent top-calls/top-puts Discord report at 4:05 PM Eastern

@@ -293,6 +293,27 @@ On 2026-12-11 the scanner sent 275 distinct contracts (G1: 20–60) and 52% were
 Replaying 2026-12-11 with the confirmations recorded that day (trade side and vol/OI; relative
 volume and IV change weren't logged yet): 12 of 143 EXTREME alerts keep the label, 4% of cards.
 
+### R15 (P0): Scan tape and replay *(done: `app/tape.py`, `app/replay.py`)*
+
+The alert log keeps only what was sent, so no rule change could be tested on past days: R12.5 had
+no replay at all, and R14's covered two of its four confirmations. R15 records what each scan saw
+and replays a day under any settings, for G4.
+
+- R15.1 **Tape.** Each scan appends the contracts that moved to `data/<mode>/tape/YYYY-MM-DD.jsonl.gz`:
+  the snapshot, its 5-minute volume increase, IV change and the ticker side's relative volume, all
+  already in memory (no extra Schwab requests). A contract is taped when its 5-minute increase is
+  at least half the evaluation cutoff or its estimated premium reaches the minimum, so spread
+  partners and long-dated whales are kept. `UOA_TAPE_ENABLED` (default on); files older than
+  `UOA_TAPE_KEEP_DAYS` (default 30) are deleted. The scan log line reports `taped=`.
+- R15.2 **Replay.** `python -m app.replay YYYY-MM-DD [--set NAME=VALUE ...]` runs the live
+  `Scanner.run_once` over each taped scan, with the scan's own clock, nothing posted and nothing
+  written to live state. It prints cards, EXTREME share, cards by severity and channel, filtered
+  signals by reason, and peak P&L for contracts the live alert log has prices for.
+- R15.3 **Compare.** `--compare` runs the day twice, with current settings and with the `--set`
+  overrides, and prints the two side by side.
+- Limits: replay can't go below the tape's recording floor, has no earnings tags (R10) or put/call
+  cards (R11), and P&L covers only contracts that were also sent live.
+
 ## 4. Settings summary
 
 | Setting | Req | Default |
@@ -306,6 +327,8 @@ volume and IV change weren't logged yet): 12 of 143 EXTREME alerts keep the labe
 | `UOA_IV_JUMP_POINTS` | R9.3 | `2.0` |
 | `UOA_EXTREME_MIN_CONFIRMATIONS` | R14.1 | `2` |
 | `UOA_DAILY_CARD_BUDGET` | R14.2 | `60` |
+| `UOA_TAPE_ENABLED` | R15.1 | `true` |
+| `UOA_TAPE_KEEP_DAYS` | R15.1 | `30` |
 
 New settings go in `app/config.py`, `.env.example` and the README, in the same change.
 

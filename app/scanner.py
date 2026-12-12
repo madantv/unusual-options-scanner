@@ -24,6 +24,7 @@ from .performance_report import ScorecardSchedule, payload as scorecard_payload,
 from .put_call import ShiftAlerts, payload as put_call_payload, put_call_shift
 from .rules import evaluate_contract
 from .status import StatusReporter
+from .tape import TapeWriter, to_row, worth_taping
 from .state import AlertDeduper, RollingState, severity_rank
 from .volume_baseline import VolumeBaseline, baseline_key
 
@@ -49,6 +50,7 @@ class Scanner:
         self.rolling = RollingState(os.path.join(settings.data_dir, "option_volume_baseline.json"))
         self.deduper = AlertDeduper(os.path.join(settings.data_dir, "alert_state.json"))
         self.card_budget = CardBudget(os.path.join(settings.data_dir, "card_budget.json"))
+        self.tape = TapeWriter(os.path.join(settings.data_dir, "tape"), settings.tape_keep_days) if settings.tape_enabled else None
         self.daily_report = DailyOptionsReport(
             os.path.join(settings.data_dir, "daily_options_report.json"),
             settings.daily_report_top_count,
@@ -118,10 +120,14 @@ class Scanner:
             return
         self.status.scan_ok(now)
 
+    def now(self) -> datetime:
+        """The scan clock; replay (R15.2) sets it to each taped scan's time."""
+        return datetime.now(ZoneInfo(self.settings.timezone))
+
     def run_once(self) -> None:
-        candidates, qualified, moves = [], [], []
+        candidates, qualified, moves, tape_rows = [], [], [], []
         snapshots = self.data.option_snapshots(self.settings.active_universe)
-        now = datetime.now(ZoneInfo(self.settings.timezone))
+        now = self.now()
         rel_volumes = self.relative_volumes(now)
         self.check_put_call_shifts(now)
         for snap in snapshots:
@@ -132,8 +138,11 @@ class Scanner:
             delta = self.rolling.volume_delta(snap, 300)
             moves.append((snap, delta))
             rel_volume = rel_volumes.get(baseline_key(snap.contract.symbol, snap.contract.side.value))
-            alert = evaluate_contract(snap, delta, self.settings.thresholds_for(snap.contract.symbol), rel_volume,
-                                      self.rolling.iv_change(snap, 300))
+            thresholds = self.settings.thresholds_for(snap.contract.symbol)
+            iv_change = self.rolling.iv_change(snap, 300)
+            if worth_taping(snap, delta, thresholds):
+                tape_rows.append(to_row(now, snap, delta, iv_change, rel_volume))
+            alert = evaluate_contract(snap, delta, thresholds, rel_volume, iv_change)
             if not alert:
                 continue
             if alert.filter_reason:
@@ -142,6 +151,7 @@ class Scanner:
             qualified.append(self.with_catalyst(alert))
         if snapshots:
             self.rolling.save()
+        self.write_tape(now, tape_rows)
         qualified = self.hold_back_spreads(qualified, moves)
         for alert in qualified:
             self.daily_report.record(alert)
@@ -155,7 +165,7 @@ class Scanner:
                           and any(self.deduper.should_send_contract(member) for member in alert.members))
         candidates.extend(alert for alert in singles if alert.estimated_premium > card_floor
                           and self.deduper.should_send_contract(alert))
-        now_ts = time.time()
+        now_ts = now.timestamp()
         eligible = [
             alert for alert in candidates
             if alert.long_dated_whale or self.deduper.should_send_ticker(
@@ -167,7 +177,7 @@ class Scanner:
         selected = self.within_budget(select_alerts(eligible, self.settings.max_whales_per_cycle), now)
         eligible_directions = {ticker_dedupe_key(alert) for alert in eligible if not alert.long_dated_whale}
         selected_directions = {ticker_dedupe_key(alert) for alert in selected if not alert.long_dated_whale}
-        sent_at = datetime.now(ZoneInfo(self.settings.timezone))
+        sent_at = now
         for route, notifier, routed in route_alerts(selected, self.notifiers, self.settings.index_flow_symbols):
             for offset in range(0, len(routed), ALERTS_PER_CARD):
                 group = routed[offset:offset + ALERTS_PER_CARD]
@@ -181,8 +191,9 @@ class Scanner:
                         for member in alert.members:
                             self.deduper.mark_contract(member)
         LOG.info(
-            "scan complete option_snapshots=%s qualified=%s eligible=%s eligible_directions=%s selected=%s omitted_directions=%s",
+            "scan complete option_snapshots=%s taped=%s qualified=%s eligible=%s eligible_directions=%s selected=%s omitted_directions=%s",
             len(snapshots),
+            len(tape_rows),
             len(candidates),
             len(eligible),
             len(eligible_directions),
@@ -223,6 +234,16 @@ class Scanner:
                     self.put_call_alerts.mark(shift, today)
                 except OSError as exc:
                     LOG.warning("could not save put/call state: %s", exc)
+
+    def write_tape(self, now: datetime, rows: list[dict]) -> None:
+        """Best effort: a tape failure never stops a scan (R15.1)."""
+        tape = getattr(self, "tape", None)
+        if tape is None:
+            return
+        try:
+            tape.write(now, rows)
+        except OSError as exc:
+            LOG.warning("could not write scan tape: %s", exc)
 
     def within_budget(self, alerts, now: datetime):
         """Alerts that fit today's card budget (R14.2), strongest first. The rest are logged as

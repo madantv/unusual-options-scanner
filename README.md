@@ -113,6 +113,17 @@ For initial authorization without Telegram, follow
 [`docs/RAILWAY_SETUP.md`](docs/RAILWAY_SETUP.md). The scanner accepts the full
 Schwab redirect URL through a temporary `SCHWAB_AUTH_CALLBACK_URL` variable.
 
+## Replay a Day
+
+Each scan records the contracts that moved to `data/<mode>/tape/YYYY-MM-DD.jsonl.gz` (`UOA_TAPE_ENABLED`, kept `UOA_TAPE_KEEP_DAYS` days, default 30). Replay a day through the live rules, with nothing posted:
+
+```bash
+python -m app.replay 2026-12-15
+python -m app.replay 2026-12-15 --set UOA_DAILY_CARD_BUDGET=40 --set UOA_EXTREME_MIN_CONFIRMATIONS=3 --compare
+```
+
+It prints cards, EXTREME share, cards by severity and channel, what was held back and why, and close P&L for contracts the live alert log has prices for. `--compare` shows current settings next to the overrides. Run it with the scanner's environment (for example `uv run --no-project --env-file .env -- .venv/bin/python -m app.replay 2026-12-15`) so `DATA_DIR` points at the live tape and alert log. Replay can't go below the tape's recording floor and has no earnings tags or put/call cards.
+
 ## Mock Mode
 
 ```bash

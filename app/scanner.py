@@ -7,6 +7,7 @@ from datetime import datetime, time as clock_time
 from zoneinfo import ZoneInfo
 
 from .aggregation import cluster_alerts
+from .filters import mark_spread_legs
 from .catalysts import EarningsCalendar, catalyst_tag
 from .channels import FOLLOWUPS, RECAP, SENTIMENT, STATUS, build_notifiers, route_alerts
 from .config import Settings
@@ -116,7 +117,7 @@ class Scanner:
         self.status.scan_ok(now)
 
     def run_once(self) -> None:
-        candidates, qualified = [], []
+        candidates, qualified, moves = [], [], []
         snapshots = self.data.option_snapshots(self.settings.active_universe)
         now = datetime.now(ZoneInfo(self.settings.timezone))
         rel_volumes = self.relative_volumes(now)
@@ -127,6 +128,7 @@ class Scanner:
             if not has_history:
                 continue
             delta = self.rolling.volume_delta(snap, 300)
+            moves.append((snap, delta))
             rel_volume = rel_volumes.get(baseline_key(snap.contract.symbol, snap.contract.side.value))
             alert = evaluate_contract(snap, delta, self.settings.thresholds_for(snap.contract.symbol), rel_volume,
                                       self.rolling.iv_change(snap, 300))
@@ -135,10 +137,12 @@ class Scanner:
             if alert.filter_reason:
                 self.log_filtered(alert)
                 continue
-            self.daily_report.record(alert)
             qualified.append(self.with_catalyst(alert))
         if snapshots:
             self.rolling.save()
+        qualified = self.hold_back_spreads(qualified, moves)
+        for alert in qualified:
+            self.daily_report.record(alert)
         clustered, singles = cluster_alerts(qualified, self.settings)
         card_floor = max(150_000, self.settings.min_card_premium)
         # A cluster is judged on its combined premium and gated only by the ticker cooldown below,
@@ -216,6 +220,16 @@ class Scanner:
                     self.put_call_alerts.mark(shift, today)
                 except OSError as exc:
                     LOG.warning("could not save put/call state: %s", exc)
+
+    def hold_back_spreads(self, alerts, moves):
+        """Drop alerts that look like one leg of a spread or roll (R12.5) and log them as filtered."""
+        kept = []
+        for alert in mark_spread_legs(alerts, moves, self.settings.spread_max_volume_diff):
+            if alert.filter_reason:
+                self.log_filtered(alert)
+            else:
+                kept.append(alert)
+        return kept
 
     def log_filtered(self, alert) -> None:
         """Record a filtered card-sized signal once per contract per day, so outcome tracking can show

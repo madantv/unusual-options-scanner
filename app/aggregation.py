@@ -59,7 +59,8 @@ def expiry_windows(alerts: list[Alert]) -> list[list[Alert]]:
 
 def shared_trade_side(group: list[Alert]) -> TradeSide | None:
     """The side the members with a known side agree on (UNKNOWN if none is known), or None when
-    some look bought and others sold: that's a spread or butterfly, not one-way flow."""
+    some look bought and others sold: that's a spread or butterfly, not one-way flow.
+    Legs of matching size never get here: R12.5 (filters.mark_spread_legs) holds them back first."""
     known = {alert.trade_side for alert in group if alert.trade_side != TradeSide.UNKNOWN}
     if known & BUYER_SIDES and known & SELLER_SIDES:
         return None

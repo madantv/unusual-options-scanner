@@ -100,6 +100,7 @@ class SchedulingTests(unittest.TestCase):
         scanner.alert_log = Mock(load=Mock(return_value=[record()]))
         scanner.scorecard = Mock()
         scanner.discord = Mock(send_payload=Mock(return_value=send_ok), send_file=Mock(return_value=True))
+        scanner.notifiers = {"main": scanner.discord}
         return scanner
 
     def test_pdf_follows_the_scorecard(self):

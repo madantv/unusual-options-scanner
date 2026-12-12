@@ -129,6 +129,26 @@ class ScannerTests(unittest.TestCase):
             scanner.run_once()  # same cluster next scan: held by the ticker cooldown
         self.assertEqual(scanner.discord.send_group.call_count, 1)
 
+    def test_cluster_is_not_reposted_after_the_ticker_cooldown(self):
+        alerts = [contract_alert(k, premium=60_000) for k in (190, 192.5, 195)]
+        scanner = self.make_scanner(alerts)
+        with patch("app.scanner.evaluate_contract", side_effect=alerts * 2):
+            scanner.run_once()
+            scanner.deduper.tickers = {}  # ticker cooldown over; every strike was already posted today
+            scanner.run_once()
+        self.assertEqual(scanner.discord.send_group.call_count, 1)
+
+    def test_cluster_with_a_new_strike_is_posted(self):
+        first = [contract_alert(k, premium=60_000) for k in (190, 192.5, 195)]
+        later = first + [contract_alert(197.5, premium=60_000)]
+        scanner = self.make_scanner(first)
+        with patch("app.scanner.evaluate_contract", side_effect=first + later):
+            scanner.run_once()
+            scanner.deduper.tickers = {}
+            scanner.data.option_snapshots.return_value = [a.snapshot for a in later]
+            scanner.run_once()
+        self.assertEqual(scanner.discord.send_group.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

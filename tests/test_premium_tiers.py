@@ -65,20 +65,12 @@ class EscalationTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_moving_up_a_tier_re_alerts(self):
+    def test_a_bigger_tier_later_the_same_day_is_not_posted_again(self):
+        # Once-per-day rule: a contract already posted isn't re-posted when its premium grows.
         deduper = self.deduper_after(alert("large", 600_000))
-        self.assertTrue(deduper.should_send_contract(alert("major", 1_600_000), 300))
-
-    def test_same_or_lower_tier_does_not(self):
-        deduper = self.deduper_after(alert("major", 1_600_000))
-        self.assertFalse(deduper.should_send_contract(alert("major", 1_700_000), 300))
-        self.assertFalse(deduper.should_send_contract(alert("large", 900_000), 300))
-
-    def test_spy_at_1_2m_does_not_re_alert_as_a_whale(self):
-        # Before R4 the hardcoded 1M cutoff called this a "whale" and re-sent it; SPY's own tiers say "large".
-        first = alert(MEGA_ETF.premium_tier(600_000), 600_000)
-        deduper = self.deduper_after(first)
-        self.assertFalse(deduper.should_send_contract(alert(MEGA_ETF.premium_tier(1_200_000), 1_200_000), 300))
+        for later in (alert("major", 1_600_000), alert("whale", 3_100_000), alert("large", 900_000)):
+            with self.subTest(tier=later.premium_tier):
+                self.assertFalse(deduper.should_send_contract(later))
 
     def test_state_saved_with_tier_survives_reload(self):
         deduper = self.deduper_after(alert("whale", 3_100_000))

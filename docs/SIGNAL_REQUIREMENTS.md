@@ -1,6 +1,6 @@
 # Signal Quality Requirements
 
-Status: living document · R1–R15 done, R16–R19 proposed · Started 2026-12-10 · Updated 2026-12-12 ·
+Status: living document · R1–R16 done, R17–R19 proposed · Started 2026-12-10 · Updated 2026-12-12 ·
 Owner: scanner
 
 How this document is kept: every new requirement gets a section here before its code is written,
@@ -319,19 +319,27 @@ and replays a day under any settings, for G4.
 - Limits: replay can't go below the tape's recording floor, has no earnings tags (R10) or put/call
   cards (R11), and P&L covers only contracts that were also sent live.
 
-### R16 (P1): Weekly calibration card *(proposed)*
+### R16 (P1): Weekly calibration card *(done: `app/calibration.py`)*
 
 G4 asks for thresholds tuned from outcomes. R1 records them and R15 can replay any day, but
 nothing turns the two into a recommendation.
 
-- R16.1 After Friday's scorecard, post one card to #daily-recap covering the week: cards a day and
+- R16.1 Fridays at `UOA_CALIBRATION_HOUR`:`UOA_CALIBRATION_MINUTE` ET (default 16:45, after the
+  close prices are in), post one card to #daily-recap covering Monday–Friday: cards a day and
   EXTREME share against G1/G2, and close results by severity, trade side, channel and filter reason.
-- R16.2 Replay the week's tapes (R15) with a few values each for `UOA_DAILY_CARD_BUDGET`,
-  `UOA_EXTREME_MIN_CONFIRMATIONS` and `UOA_SPREAD_MAX_VOLUME_DIFF`. Show the values that meet G1 and
-  G2 with the best close win rate, next to the current ones.
+- R16.2 Replay the week's tapes (R15) with one setting changed at a time:
+  `UOA_DAILY_CARD_BUDGET` 40 / 60 / 80, `UOA_EXTREME_MIN_CONFIRMATIONS` 1 / 2 / 3 and
+  `UOA_SPREAD_MAX_VOLUME_DIFF` 0.05 / 0.10 / 0.20, plus the current values. For each setting, show
+  the value that meets G1 (20–60 cards a day on average) and G2 (EXTREME under 10%) with the best
+  close win rate, then the best average return, next to the current one.
 - R16.3 Suggestions only: the card never changes settings. Score at the close, not the peak,
-  which flatters every group.
-- R16.4 Skip a suggestion when fewer than 3 days of tape or 50 measured signals back it, and say so.
+  which flatters every group. Replays run on a background thread so scans and posts never wait.
+- R16.4 No suggestions with fewer than 3 days of tape, and a value needs 50 measured signals to be
+  suggested. The card says which applies.
+- Preview any week without posting: `python -m app.calibration [YYYY-MM-DD]` (the week's Friday;
+  default the latest one). `UOA_CALIBRATION_ENABLED` turns the card off.
+- Limit: close prices come from the live alert log, so a replayed value that sends contracts the
+  live scanner didn't can't score them. The card shows measured vs sent for each value.
 
 ### R17 (P1): Decide earnings scoring (R10.3) *(proposed)*
 
@@ -381,6 +389,7 @@ their legs as one-way flow.
 | `UOA_DAILY_CARD_BUDGET` | R14.2 | `60` |
 | `UOA_TAPE_ENABLED` | R15.1 | `true` |
 | `UOA_TAPE_KEEP_DAYS` | R15.1 | `30` |
+| `UOA_CALIBRATION_ENABLED`, `UOA_CALIBRATION_HOUR`, `UOA_CALIBRATION_MINUTE` | R16.1 | `true`, `16`, `45` |
 
 New settings go in `app/config.py`, `.env.example` and the README, in the same change.
 
@@ -393,11 +402,11 @@ New settings go in `app/config.py`, `.env.example` and the README, in the same c
 
 ## 6. Build order
 
-Shipped, in order (PRs #5–#25): R1, R3, R2, R12, R4, R5, R6, R7, R8, R9, R10, R11, R13, R12.5, R14, R15.
+Shipped, in order (PRs #5–#27): R1, R3, R2, R12, R4, R5, R6, R7, R8, R9, R10, R11, R13, R12.5, R14, R15, R16.
 
 Next:
 1. Let R14 and R15 run a week, then check the tape size (`taped=` per scan) and the cards a day.
-2. R16 weekly calibration card, once a week of tape exists.
+2. Read the first R16 calibration card (Friday, Dec 18) before changing any setting.
 3. R17 and R18, which need 10 trading days of outcomes.
 4. R19, after a week of tape shows how often it would fire.
 

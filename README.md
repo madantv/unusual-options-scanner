@@ -105,7 +105,7 @@ matching row wins.
 | #index-flow | `DISCORD_INDEX_FLOW_WEBHOOK` | Indexes and index/sector ETFs (`UOA_INDEX_FLOW_SYMBOLS` overrides the list) |
 | #unusual-options | `DISCORD_UNUSUAL_OPTIONS_WEBHOOK` | Everything else (required) |
 | #sentiment | `DISCORD_SENTIMENT_WEBHOOK` | Put/call ratio shift cards |
-| #daily-recap | `DISCORD_DAILY_RECAP_WEBHOOK` | 16:05 ET flow report, 16:30 ET scorecard and PDF |
+| #daily-recap | `DISCORD_DAILY_RECAP_WEBHOOK` | 16:05 ET flow report, 16:30 ET scorecard and PDF, Friday 16:45 ET weekly calibration |
 | #follow-ups | `DISCORD_FOLLOWUPS_WEBHOOK` | 09:00 ET open interest check |
 | #scanner-status | `DISCORD_SCANNER_STATUS_WEBHOOK` | Startup, scan errors (once an hour per error type) and recovery |
 
@@ -123,6 +123,14 @@ python -m app.replay 2026-12-15 --set UOA_DAILY_CARD_BUDGET=40 --set UOA_EXTREME
 ```
 
 It prints cards, EXTREME share, cards by severity and channel, what was held back and why, and close P&L for contracts the live alert log has prices for. `--compare` shows current settings next to the overrides. Run it with the scanner's environment (for example `uv run --no-project --env-file .env -- .venv/bin/python -m app.replay 2026-12-15`) so `DATA_DIR` points at the live tape and alert log. Replay can't go below the tape's recording floor and has no earnings tags or put/call cards.
+
+## Weekly Calibration Card
+
+Fridays at 16:45 ET (`UOA_CALIBRATION_HOUR`, `UOA_CALIBRATION_MINUTE`) a card in #daily-recap covers the week: cards a day and EXTREME share against the goals, close results by severity, trade side, channel and filter reason, and suggested values for `UOA_DAILY_CARD_BUDGET`, `UOA_EXTREME_MIN_CONFIRMATIONS` and `UOA_SPREAD_MAX_VOLUME_DIFF` from replaying the week's tapes one setting at a time. It never changes settings, and gives no suggestions with fewer than 3 days of tape. Preview any week without posting:
+
+```bash
+uv run --no-project --env-file .env -- .venv/bin/python -m app.calibration 2026-12-18
+```
 
 ## Mock Mode
 

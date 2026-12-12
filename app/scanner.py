@@ -7,6 +7,7 @@ from datetime import datetime, time as clock_time
 from zoneinfo import ZoneInfo
 
 from .aggregation import cluster_alerts
+from .calibration import payload as calibration_payload, week_tapes
 from .card_budget import OVER_BUDGET, CardBudget, budget_allows
 from .filters import mark_spread_legs
 from .catalysts import EarningsCalendar, catalyst_tag
@@ -75,6 +76,11 @@ class Scanner:
             os.path.join(settings.data_dir, "oi_check_state.json"),
             clock_time(settings.oi_check_hour, settings.oi_check_minute),
         )
+        self.calibration_schedule = ScorecardSchedule(
+            os.path.join(settings.data_dir, "calibration_state.json"),
+            clock_time(settings.calibration_hour, settings.calibration_minute),
+        )
+        self.calibration_thread = None
 
     def notifier(self, route: str) -> DiscordNotifier:
         """The channel for a route, or the main channel when that route has no webhook."""
@@ -99,6 +105,8 @@ class Scanner:
                     self.send_scorecard(now)
                 if self.settings.oi_check_enabled and self.oi_schedule.is_due(now):
                     self.check_open_interest(now)
+                if self.calibration_due(now):
+                    self.start_calibration(now)
             if self.settings.mode != "mock" and not is_market_open(self.settings.timezone):
                 LOG.info("market closed; sleeping")
                 time.sleep(min(self.settings.poll_seconds, 300))
@@ -340,6 +348,29 @@ class Scanner:
             self.notifier(RECAP).send_file(path, f"📄 Full daily report for {now:%b %d, %Y}", "daily PDF report")
         except Exception as exc:
             LOG.warning("daily PDF report failed: %s", exc)
+
+    def calibration_due(self, now: datetime) -> bool:
+        """Fridays after UOA_CALIBRATION_HOUR:MINUTE, once (R16.1)."""
+        return self.settings.calibration_enabled and now.weekday() == 4 and self.calibration_schedule.is_due(now)
+
+    def start_calibration(self, now: datetime) -> None:
+        """Replaying a week takes a while, so it runs on a background thread (R16.3)."""
+        if self.calibration_thread is not None and self.calibration_thread.is_alive():
+            return
+        self.calibration_thread = threading.Thread(target=self.send_calibration, args=(now,),
+                                                   name="weekly-calibration", daemon=True)
+        self.calibration_thread.start()
+
+    def send_calibration(self, now: datetime) -> None:
+        """Build and post the weekly calibration card; on failure it's retried on the next loop."""
+        try:
+            records = self.alert_log.load()
+            tapes = week_tapes(os.path.join(self.settings.data_dir, "tape"), now.date())
+            card = calibration_payload(records, tapes, now.date(), self.settings)
+            if self.notifier(RECAP).send_payload(card, "weekly calibration"):
+                self.calibration_schedule.mark_sent(now)
+        except Exception as exc:
+            LOG.warning("weekly calibration failed: %s", exc)
 
     def check_open_interest(self, now: datetime) -> None:
         """Once each weekday morning: record whether earlier alerts opened new positions and post a

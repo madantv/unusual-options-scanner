@@ -1,6 +1,6 @@
 # Signal Quality Requirements
 
-Status: living document · R1–R16 done, R19 built (off), R17–R18 and R20–R22 proposed · Started 2026-12-10 · Updated 2026-12-12 ·
+Status: living document · R1–R16 and R20.1 done, R19 and R21 built (off), R17–R18, R20.2–R20.4 and R22 proposed · Started 2026-12-10 · Updated 2026-12-12 ·
 Owner: scanner
 
 How this document is kept: every new requirement gets a section here before its code is written,
@@ -393,7 +393,7 @@ for a contract that expires that day.
 - R20.4 Measure a late-day cutoff: 0DTE posted after 15:00 ET had a −83% close median, but only 9
   signals. Decide after 10 trading days.
 
-### R21 (P1): Vol/OI isn't "new positions" on 0DTE *(proposed)*
+### R21 (P1): Vol/OI isn't "new positions" on 0DTE *(built, off until replayed: `app/rules.py`)*
 
 R14.1 counts vol/OI ≥ `UOA_VOL_OI_EXTREME` as a confirmation that volume is new positions. On
 Dec 11 it pointed the wrong way on 0DTE: vol/OI 3+ had close medians of −79% (10+, n=62) and −89%
@@ -401,10 +401,17 @@ Dec 11 it pointed the wrong way on 0DTE: vol/OI 3+ had close medians of −79% (
 of each other (−7%, −10%, −3%). The likely reason: a 0DTE contract's open interest is yesterday's
 count, and same-day trading in and out inflates vol/OI, so it measures churn, not new positions.
 
-- R21.1 Don't count "new positions (vol/OI)" toward EXTREME on 0DTE, and don't add score from
-  vol/OI on 0DTE.
-- R21.2 Check it with replay on week-1 tape: 0DTE EXTREME share and close (and R20 short-horizon)
-  results, with and without the change.
+- R21.1 With `UOA_0DTE_IGNORE_VOL_OI=true`, 0DTE contracts get no score points from vol/OI, can't
+  reach EXTREME through the vol/OI path, and don't count "new positions (vol/OI)" as an R14.1
+  confirmation. Cards still show the ratio. Other expiries are unchanged.
+- R21.2 Off by default. Check it with
+  `python -m app.replay DAY --set UOA_0DTE_IGNORE_VOL_OI=true --compare` on week-1 tape: 0DTE
+  EXTREME share, cards a day, and close (and R20 short-horizon) results.
+- Expect a large effect at first: 0DTE skips the IV confirmation (R9), and `rel_volume` has no
+  baseline until about Dec 18, so with this on a 0DTE card can only reach EXTREME on premium size
+  with "bought at ask" plus one more confirmation. On Dec 11, 87 of 89 0DTE EXTREME signals had
+  vol/OI of 7 or more, and 11 were bought at the ask, so until the volume baseline works this
+  setting leaves 0DTE with almost no EXTREME cards.
 
 ### R22 (P2): Re-post a contract only when something changed *(proposed)*
 
@@ -441,6 +448,7 @@ cooldown is 15 minutes), and one contract was posted 9 times. Repeats also use R
 | `UOA_TAPE_KEEP_DAYS` | R15.1 | `30` |
 | `UOA_CALIBRATION_ENABLED`, `UOA_CALIBRATION_HOUR`, `UOA_CALIBRATION_MINUTE` | R16.1 | `true`, `16`, `45` |
 | `UOA_RATIO_SPREADS_ENABLED` | R19.1 | `false` |
+| `UOA_0DTE_IGNORE_VOL_OI` | R21.1 | `false` |
 
 New settings go in `app/config.py`, `.env.example` and the README, in the same change.
 
@@ -453,7 +461,7 @@ New settings go in `app/config.py`, `.env.example` and the README, in the same c
 
 ## 6. Build order
 
-Shipped, in order (PRs #5–#30): R1, R3, R2, R12, R4, R5, R6, R7, R8, R9, R10, R11, R13, R12.5, R14, R15, R16, R19 (off), R20.1.
+Shipped, in order (PRs #5–#31): R1, R3, R2, R12, R4, R5, R6, R7, R8, R9, R10, R11, R13, R12.5, R14, R15, R16, R19 (off), R20.1, R21 (off).
 
 Next:
 1. Let R14 and R15 run a week, then check the tape size (`taped=` per scan) and the cards a day.
@@ -461,7 +469,8 @@ Next:
 3. R17 and R18, which need 10 trading days of outcomes.
 4. Count R19 on a week of tape (`--set UOA_RATIO_SPREADS_ENABLED=true --compare`), then decide whether to turn it on.
 5. R20.1 is recording 15- and 30-minute outcomes from Dec 14; days before that have none.
-6. R21 and R22 with week-1 replays; R20.2–R20.4 after 10 trading days.
+6. Replay week 1 with `--set UOA_0DTE_IGNORE_VOL_OI=true` (R21.2) and decide; build R22 next;
+   R20.2–R20.4 after 10 trading days.
 
 Note: the ticker volume baseline (`rel_volume`) needs 5 complete days of history and started on
 Dec 11, so R14.1's "ticker volume above normal" confirmation first works around Dec 18. Until

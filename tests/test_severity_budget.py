@@ -68,6 +68,50 @@ class ConfirmationTests(unittest.TestCase):
             self.assertEqual(settings.daily_card_budget, 0)
 
 
+class ZeroDteVolOiTests(unittest.TestCase):
+    """R21: on 0DTE, yesterday's open interest makes vol/OI measure churn, not new positions."""
+    ON = Thresholds(zero_dte_ignore_vol_oi=True)
+
+    def today(self, **kwargs):
+        return snap(expiry=NOW.date(), **kwargs)
+
+    def test_off_by_default(self):
+        self.assertFalse(Thresholds().zero_dte_ignore_vol_oi)
+        alert = evaluate_contract(self.today(last=3.05, oi=1000), BIG, Thresholds())  # at ask + vol/OI 20x
+        self.assertEqual(alert.severity, Severity.EXTREME)
+
+    def test_vol_oi_is_not_a_confirmation_on_0dte(self):
+        alert = evaluate_contract(self.today(last=3.05, oi=1000), BIG, self.ON)
+        self.assertEqual(alert.severity, Severity.HIGH)
+        self.assertTrue(any("had 1: bought at ask" in reason for reason in alert.reasons))
+
+    def test_vol_oi_adds_no_score_on_0dte(self):
+        low, high = self.today(oi=50_000), self.today(oi=1000)
+        self.assertEqual(evaluate_contract(low, BIG, self.ON).reasons, evaluate_contract(high, BIG, self.ON).reasons)
+        self.assertTrue(any("volume/open-interest" in r for r in evaluate_contract(high, BIG, Thresholds()).reasons))
+
+    def test_other_confirmations_still_count_on_0dte(self):
+        alert = evaluate_contract(self.today(last=3.05, oi=1000), BIG, self.ON, rel_volume=4.0)
+        self.assertEqual(alert.severity, Severity.EXTREME)
+
+    def test_other_expiries_are_unchanged(self):
+        weekly = evaluate_contract(snap(last=3.05, oi=1000), BIG, self.ON)
+        self.assertEqual(weekly.severity, Severity.EXTREME)
+
+    def test_card_still_shows_the_ratio(self):
+        alert = evaluate_contract(self.today(last=3.05, oi=1000), BIG, self.ON)
+        self.assertEqual(alert.snapshot.vol_oi, 20.0)
+
+    def test_setting_from_env_reaches_every_group(self):
+        from unittest.mock import patch
+        from app.config import load_settings
+        with patch.dict("os.environ", {"UOA_0DTE_IGNORE_VOL_OI": "true"}):
+            settings = load_settings()
+        self.assertTrue(settings.thresholds.zero_dte_ignore_vol_oi)
+        self.assertTrue(settings.thresholds_for("SPY").zero_dte_ignore_vol_oi)
+        self.assertTrue(settings.thresholds_for("QQQ").zero_dte_ignore_vol_oi)
+
+
 class BudgetRuleTests(unittest.TestCase):
     def test_weaker_alerts_give_way_first(self):
         # budget 60: WATCH/UNUSUAL use the first 30, HIGH the first 48, EXTREME all 60

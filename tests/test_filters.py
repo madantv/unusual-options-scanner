@@ -1,12 +1,13 @@
 import unittest
 from datetime import date, datetime
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfo
 
 from app import outcome_report, performance_report
 from app.config import Settings, Thresholds
-from app.filters import STOCK_LIKE, WIDE_SPREAD, extrinsic_share, filter_reason, spread_pct
-from app.models import OptionContract, OptionSide, OptionSnapshot
+from app.filters import SPREAD, STOCK_LIKE, WIDE_SPREAD, extrinsic_share, filter_reason, mark_spread_legs, spread_pct
+from app.models import Alert, OptionContract, OptionSide, OptionSnapshot, Severity, TradeSide
+from app.trade_side import classify_trade_side
 from app.rules import evaluate_contract
 
 NOW = datetime(2026, 12, 11, 10, 30, tzinfo=ZoneInfo("America/New_York"))
@@ -93,6 +94,21 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(len(records), 1)
         self.assertEqual((records[0]["route"], records[0]["filter_reason"]), ("filtered", STOCK_LIKE))
 
+    def test_spread_legs_are_logged_as_filtered_and_never_sent(self):
+        scanner = self.make_scanner([leg(600, BOUGHT), leg(610, SOLD)])
+        scanner.run_once()
+        scanner.discord.send_group.assert_not_called()
+        scanner.daily_report.record.assert_not_called()
+        records = [r for call in scanner.alert_log.append.call_args_list for r in call.args[0]]
+        self.assertTrue(records)
+        self.assertEqual({(r["route"], r["filter_reason"]) for r in records}, {("filtered", SPREAD)})
+
+    def test_one_way_flow_next_to_it_is_still_sent(self):
+        scanner = self.make_scanner([leg(600, BOUGHT), leg(610, BOUGHT)])
+        scanner.run_once()
+        scanner.discord.send_group.assert_called()
+        scanner.daily_report.record.assert_called()
+
 
 def record(route, close, option_symbol, ask=2.0):
     return {"sent_at": "2026-12-11T10:30:00-05:00", "ticker": "META", "strike": 600.0, "side": "CALL", "dte": 0,
@@ -118,3 +134,84 @@ class ReportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+WEEKLY = date(2026, 12, 18)
+BOUGHT, SOLD, MIDPOINT = 3.10, 2.90, 3.00  # last print against a 2.90 x 3.10 quote
+MAX_DIFF = 0.10
+
+
+def leg(strike, last, expiry=WEEKLY, side=OptionSide.CALL, symbol="META"):
+    contract = OptionContract(symbol, f"{symbol}  {expiry:%y%m%d}{side.value[0]}{int(strike * 1000):08d}",
+                              expiry, strike, side, (expiry - NOW.date()).days)
+    return OptionSnapshot(contract, 5000, 1000, 3.0, 600.0, NOW, bid=2.90, ask=3.10,
+                          last_trade_time=NOW, last_trade_price=last)
+
+
+def leg_alert(snapshot, delta=1000, whale=False):
+    return Alert("contract", Severity.HIGH, snapshot.contract.symbol, snapshot, [], delta, snapshot.mark * delta * 100,
+                 long_dated_whale=whale, trade_side=classify_trade_side(snapshot))
+
+
+def held_back(alerts, moves, max_diff=MAX_DIFF):
+    return [alert.snapshot.contract.strike for alert in mark_spread_legs(alerts, moves, max_diff)
+            if alert.filter_reason == SPREAD]
+
+
+class SpreadLegTests(unittest.TestCase):
+    """R12.5: a bought leg and a sold leg of the same size in one scan are a spread, not direction."""
+
+    def test_vertical_is_held_back_when_the_sold_leg_never_qualified(self):
+        bought, sold = leg(600, BOUGHT), leg(610, SOLD)
+        self.assertEqual(held_back([leg_alert(bought)], [(bought, 1000), (sold, 980)]), [600])
+
+    def test_both_legs_held_back_when_both_qualified(self):
+        bought, sold = leg(600, BOUGHT), leg(610, SOLD)
+        self.assertEqual(held_back([leg_alert(bought), leg_alert(sold)], [(bought, 1000), (sold, 1000)]), [600, 610])
+
+    def test_same_side_legs_are_a_sweep_not_a_spread(self):
+        first, second = leg(600, BOUGHT), leg(605, BOUGHT)
+        self.assertEqual(held_back([leg_alert(first)], [(first, 1000), (second, 1000)]), [])
+
+    def test_unknown_side_never_filters(self):
+        bought, unclear = leg(600, BOUGHT), leg(610, MIDPOINT)
+        self.assertEqual(held_back([leg_alert(bought)], [(bought, 1000), (unclear, 1000)]), [])
+        self.assertEqual(held_back([leg_alert(unclear)], [(unclear, 1000), (leg(610, SOLD), 1000)]), [])
+
+    def test_sizes_must_match_within_the_setting(self):
+        bought, sold = leg(600, BOUGHT), leg(610, SOLD)
+        self.assertEqual(held_back([leg_alert(bought)], [(bought, 1000), (sold, 700)]), [])
+        self.assertEqual(held_back([leg_alert(bought)], [(bought, 1000), (sold, 700)], max_diff=0.35), [600])
+
+    def test_same_strike_roll_to_a_later_expiry_is_held_back(self):
+        closing, opening = leg(600, SOLD), leg(600, BOUGHT, expiry=date(2026, 12, 24))
+        self.assertEqual(held_back([leg_alert(opening)], [(closing, 1000), (opening, 1000)]), [600])
+
+    def test_long_dated_whale_roll_is_held_back(self):
+        closing, opening = leg(600, SOLD, expiry=date(2027, 1, 15)), leg(600, BOUGHT, expiry=date(2027, 1, 22))
+        self.assertEqual(held_back([leg_alert(opening, whale=True)], [(closing, 1000), (opening, 1000)]), [600])
+
+    def test_different_strike_and_expiry_is_not_matched(self):
+        bought, sold = leg(600, BOUGHT), leg(610, SOLD, expiry=date(2026, 12, 24))
+        self.assertEqual(held_back([leg_alert(bought)], [(bought, 1000), (sold, 1000)]), [])
+
+    def test_risk_reversal_is_directional_and_kept(self):
+        # bought calls and sold puts both bet on a rise, so they don't cancel out
+        call, put = leg(610, BOUGHT), leg(590, SOLD, side=OptionSide.PUT)
+        self.assertEqual(held_back([leg_alert(call)], [(call, 1000), (put, 1000)]), [])
+
+    def test_other_tickers_never_match(self):
+        bought, sold = leg(600, BOUGHT), leg(610, SOLD, symbol="AAPL")
+        self.assertEqual(held_back([leg_alert(bought)], [(bought, 1000), (sold, 1000)]), [])
+
+    def test_alerts_are_copied_not_changed(self):
+        bought, sold = leg(600, BOUGHT), leg(610, SOLD)
+        alert = leg_alert(bought)
+        mark_spread_legs([alert], [(bought, 1000), (sold, 1000)], MAX_DIFF)
+        self.assertEqual(alert.filter_reason, "")
+
+    def test_setting_from_env(self):
+        from app.config import load_settings
+        self.assertEqual(load_settings().spread_max_volume_diff, 0.10)
+        with patch.dict("os.environ", {"UOA_SPREAD_MAX_VOLUME_DIFF": "0.2"}):
+            self.assertEqual(load_settings().spread_max_volume_diff, 0.2)

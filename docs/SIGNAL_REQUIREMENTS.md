@@ -94,11 +94,22 @@ Flow that only looks unusual because of how premium is estimated is held back fr
 - R12.4 Filtered card-sized signals are logged once per contract per day with route `filtered`
   and a `filter_reason`, so the outcome report and scorecard can show whether they really did
   worse than what was sent.
+- R12.5 **Spread leg:** an alert is held back (`spread`) when the same scan has an opposite leg on
+  the same ticker and call/put: one bought and the other sold (R2), 5-minute volume within
+  `UOA_SPREAD_MAX_VOLUME_DIFF` (default 10%), and either the same expiry (a vertical) or the same
+  strike on an expiry up to 14 days away (a roll or calendar). *(Done: `mark_spread_legs`.)*
+  - The other leg is looked for among every contract that traded in the scan, since the short
+    leg rarely qualifies on its own. Long-dated whales are checked too: rolls are common there.
+  - Never on volume alone: legs that were both bought are a sweep or cluster (R5), and an
+    unknown side never filters (R12.3).
+  - Bought calls with sold puts (a risk reversal) are kept: both legs bet on a rise.
+  - Not covered: butterflies and ratio spreads, whose legs trade in unequal sizes, and spreads
+    whose legs printed in different scans. A tight tolerance matters on dense 0DTE ladders
+    (SPX, SPY), where unrelated strikes can trade similar size by chance.
 
 Replaying 2026-12-10's 795 contracts with closing quotes flagged 330 as stock-like and 10 as wide
 spread. That's an upper bound: closing prices after a big down day push more contracts in the
-money than at alert time. Deferred: spread/multi-leg detection by matching volume, which also
-matches real sweeps; revisit using opposite trade sides from R2.
+money than at alert time.
 
 ### R4 (P1): Make premium tiers consistent
 
@@ -125,8 +136,9 @@ with a clear error.)*
   - Only alerts that qualified this scan are clustered, never raw snapshots, which would chain
     dense strike ladders (SPX, liquid single stocks) into one group on every scan.
   - Expiries must be within 14 days of the group's earliest expiry.
-  - A group with both bought and sold legs (R2) is a spread or butterfly: its members are sent as
-    single contracts. Long-dated whales never join a cluster.
+  - A group with both bought and sold legs (R2) is a spread or butterfly, so it isn't combined.
+    Legs matched in size are held back by R12.5; the rest are sent as single contracts.
+    Long-dated whales never join a cluster.
   - The card floor applies to the cluster's combined premium; the cluster is gated by the ticker
     cooldown and needs at least one member not yet posted that day (R13). Sending it marks every
     member as sent.

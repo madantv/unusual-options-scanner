@@ -126,6 +126,7 @@ class Settings:
     strike_range_pct: float = 0.10
     cluster_min_contracts: int = 3
     cluster_max_strike_gap_pct: float = 0.025
+    spread_max_volume_diff: float = 0.10  # R12.5: legs this close in 5-minute volume can be one order
     symbol_cooldown_seconds: int = 900
     max_whales_per_cycle: int = 3
     min_card_premium: float = 150_000
@@ -225,6 +226,7 @@ def load_settings() -> Settings:
         strike_range_pct=float(os.getenv("UOA_STRIKE_RANGE_PCT", "0.10")),
         cluster_min_contracts=int(os.getenv("UOA_CLUSTER_MIN_CONTRACTS", "3")),
         cluster_max_strike_gap_pct=float(os.getenv("UOA_CLUSTER_MAX_STRIKE_GAP_PCT", "0.025")),
+        spread_max_volume_diff=float(os.getenv("UOA_SPREAD_MAX_VOLUME_DIFF", "0.10")),
         symbol_cooldown_seconds=int(os.getenv("UOA_SYMBOL_COOLDOWN_SECONDS", "900")),
         max_whales_per_cycle=max(0, int(os.getenv("UOA_MAX_WHALES_PER_CYCLE", "3"))),
         min_card_premium=max(150_000, float(os.getenv("UOA_MIN_CARD_PREMIUM", "150000"))),

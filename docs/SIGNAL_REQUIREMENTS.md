@@ -1,6 +1,6 @@
 # Signal Quality Requirements
 
-Status: living document · R1–R16 done, R19 built (off), R17–R18 proposed · Started 2026-12-10 · Updated 2026-12-12 ·
+Status: living document · R1–R16 done, R19 built (off), R17–R18 and R20–R22 proposed · Started 2026-12-10 · Updated 2026-12-12 ·
 Owner: scanner
 
 How this document is kept: every new requirement gets a section here before its code is written,
@@ -374,6 +374,47 @@ their legs as one-way flow.
   `--compare` prints both: "At close" for the cards sent and "Held back at close" per reason,
   priced from the live log (with R19 off live, those legs were sent, so they have close prices).
 
+### R20 (P1): 0DTE cards fade by the close *(proposed)*
+
+Dec 11, one day: the 130 0DTE signals had a median **peak** of +43% (83% rose after the alert),
+but a median of −22% after 1 hour and **−70% at the close**. Signals with 1+ days left: +7% peak,
+−4% close. The gap holds at every severity (0DTE EXTREME: +44% peak, −76% close), so it's about
+0DTE, not the label. The scorecard's peak flatters 0DTE most, and the close is the wrong yardstick
+for a contract that expires that day.
+
+- R20.1 Record 15-minute and 30-minute outcomes as well as 1 hour and the close. 44 of 126 0DTE
+  signals peaked within 15 minutes, 57 within 30, 72 within an hour.
+- R20.2 Score 0DTE at a short horizon (30 minutes unless week-1 data says otherwise) in the
+  scorecard and the R16 card, with the close shown beside it.
+- R20.3 Put the measured fade on 0DTE cards ("0DTE: median −70% by the close on Dec 11"), updated
+  from the alert log, so a reader knows these are short holds.
+- R20.4 Measure a late-day cutoff: 0DTE posted after 15:00 ET had a −83% close median, but only 9
+  signals. Decide after 10 trading days.
+
+### R21 (P1): Vol/OI isn't "new positions" on 0DTE *(proposed)*
+
+R14.1 counts vol/OI ≥ `UOA_VOL_OI_EXTREME` as a confirmation that volume is new positions. On
+Dec 11 it pointed the wrong way on 0DTE: vol/OI 3+ had close medians of −79% (10+, n=62) and −89%
+(3–10, n=45), against +11% under 3 (n=23). With 1+ days left, the bands were within a few points
+of each other (−7%, −10%, −3%). The likely reason: a 0DTE contract's open interest is yesterday's
+count, and same-day trading in and out inflates vol/OI, so it measures churn, not new positions.
+
+- R21.1 Don't count "new positions (vol/OI)" toward EXTREME on 0DTE, and don't add score from
+  vol/OI on 0DTE.
+- R21.2 Check it with replay on week-1 tape: 0DTE EXTREME share and close (and R20 short-horizon)
+  results, with and without the change.
+
+### R22 (P2): Re-post a contract only when something changed *(proposed)*
+
+On Dec 11, 151 of 426 posts (35%) repeated a contract already posted that day, 121 of them in
+#0dte. Only 52 of those raised the severity. Repeats came a median 29 minutes apart (the symbol
+cooldown is 15 minutes), and one contract was posted 9 times. Repeats also use R14's card budget.
+
+- R22.1 Re-post a contract the same day only when its severity rises, or its volume since the
+  last post at least doubles. Otherwise log it as filtered with reason `repeat`.
+- R22.2 Replay week-1 tape with and without it: cards a day, how many new contracts get through
+  the budget, and close results of the repeats that would be dropped.
+
 ## 4. Settings summary
 
 | Setting | Req | Default |
@@ -417,6 +458,13 @@ Next:
 2. Read the first R16 calibration card (Friday, Dec 18) before changing any setting.
 3. R17 and R18, which need 10 trading days of outcomes.
 4. Count R19 on a week of tape (`--set UOA_RATIO_SPREADS_ENABLED=true --compare`), then decide whether to turn it on.
+5. R20.1 (record 15- and 30-minute outcomes) as soon as possible, since every later 0DTE decision
+   needs those prices and they can't be recovered for days already past.
+6. R21 and R22 with week-1 replays; R20.2–R20.4 after 10 trading days.
+
+Note: the ticker volume baseline (`rel_volume`) needs 5 complete days of history and started on
+Dec 11, so R14.1's "ticker volume above normal" confirmation first works around Dec 18. Until
+then EXTREME needs two of the other three confirmations, and replays of week 1 reflect that.
 
 ## 7. Open questions
 

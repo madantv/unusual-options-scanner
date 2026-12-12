@@ -137,8 +137,22 @@ def summary(records: list[dict], label: str) -> str:
         "By channel: " + (" · ".join(f"{route} {n}" for route, n in routes.most_common()) or "none"),
         "Held back: " + (" · ".join(f"{reason} {n}" for reason, n in reasons.most_common()) or "none"),
         f"At close (measured {len(scored)} of {len(sent)}): {summary_line(summarize(scored))}",
+        "Held back at close: " + held_back_closes(held),
     ]
     return "\n".join(lines)
+
+
+def held_back_closes(held: list[dict]) -> str:
+    """Close results per filter reason, so a setting's held-back legs can be compared with the
+    cards that stayed (R19.3). Prices come from the live log, where those legs were usually sent."""
+    by_reason: dict[str, list[dict]] = {}
+    for record in held:
+        result = signal_result(record, "close")
+        if result:
+            by_reason.setdefault(record.get("filter_reason") or "unknown", []).append(result)
+    return " | ".join(f"{reason} {summary_line(summarize(results))}"
+                      for reason, results in sorted(by_reason.items(), key=lambda item: -len(item[1]))
+                      ) or "none measured"
 
 
 def first_per_contract(records) -> list[dict]:

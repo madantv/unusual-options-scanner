@@ -371,6 +371,8 @@ their legs as one-way flow.
   `python -m app.replay DAY --set UOA_RATIO_SPREADS_ENABLED=true --compare` on a week of tape,
   since dense 0DTE ladders make chance 1:2 matches more likely than chance 1:1 ones.
 - R19.3 Turn it on if the held-back legs did no better at the close than the cards that stayed.
+  `--compare` prints both: "At close" for the cards sent and "Held back at close" per reason,
+  priced from the live log (with R19 off live, those legs were sent, so they have close prices).
 
 ## 4. Settings summary
 

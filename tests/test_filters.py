@@ -235,7 +235,7 @@ class RatioSpreadTests(unittest.TestCase):
         self.assertEqual(reasons([leg_alert(bought)], [(bought, 1000), (sold, 2000)]), {600: RATIO_SPREAD})
 
     def test_doubled_leg_is_held_back_too(self):
-        bought, sold = leg(600, BOUGHT, ), leg(610, SOLD)
+        bought, sold = leg(600, BOUGHT), leg(610, SOLD)
         self.assertEqual(reasons([leg_alert(sold, delta=2000)], [(bought, 1000), (sold, 2000)]), {610: RATIO_SPREAD})
 
     def test_butterfly_holds_back_wings_and_body(self):

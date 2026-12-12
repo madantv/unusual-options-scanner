@@ -9,7 +9,7 @@ Planned signal-quality improvements are tracked in
 [Signal quality requirements](docs/SIGNAL_REQUIREMENTS.md).
 
 Every alert sent to Discord is logged to `$DATA_DIR/alert_log.jsonl`, and the scanner
-records the underlying price and option mark at +1h, the close, +1 day and +5 days.
+records the underlying price and option mark at +15 minutes, +30 minutes, +1h, the close, +1 day and +5 days. The 15- and 30-minute prices are only kept if read within 5 minutes of their time.
 See hit rates by severity, ticker group, DTE and side with:
 
 ```bash

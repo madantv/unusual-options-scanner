@@ -1,6 +1,6 @@
 # Signal Quality Requirements
 
-Status: living document · R1–R16 and R20.1 done, R19 and R21 built (off), R17–R18, R20.2–R20.4 and R22 proposed · Started 2026-12-10 · Updated 2026-12-12 ·
+Status: living document · R1–R16 and R20.1 done, R19 and R21 built (off), R22 resolved, R17–R18 and R20.2–R20.4 proposed · Started 2026-12-10 · Updated 2026-12-12 ·
 Owner: scanner
 
 How this document is kept: every new requirement gets a section here before its code is written,
@@ -413,16 +413,24 @@ count, and same-day trading in and out inflates vol/OI, so it measures churn, no
   vol/OI of 7 or more, and 11 were bought at the ask, so until the volume baseline works this
   setting leaves 0DTE with almost no EXTREME cards.
 
-### R22 (P2): Re-post a contract only when something changed *(proposed)*
+### R22 (P2): Repeat posts *(resolved by PR #22, no change)*
 
 On Dec 11, 151 of 426 posts (35%) repeated a contract already posted that day, 121 of them in
-#0dte. Only 52 of those raised the severity. Repeats came a median 29 minutes apart (the symbol
-cooldown is 15 minutes), and one contract was posted 9 times. Repeats also use R14's card budget.
+#0dte. Those came before PR #22 (merged after that day's close), which posts each contract at most
+once a day. Scored from each post's own entry price:
 
-- R22.1 Re-post a contract the same day only when its severity rises, or its volume since the
-  last post at least doubles. Otherwise log it as filtered with reason `repeat`.
-- R22.2 Replay week-1 tape with and without it: cards a day, how many new contracts get through
-  the budget, and close results of the repeats that would be dropped.
+| Dec 11 posts | n | Close win | Close median |
+|---|---|---|---|
+| First post of a contract | 275 | 33% | −12% |
+| Repeat, severity up (new high for the contract) | 24 | 38% | −10% |
+| Repeat, same or lower severity | 127 | 20% | −66% |
+
+- R22.1 Non-escalating repeats were the worst group of the day, and PR #22 already blocks them.
+- R22.2 Escalated repeats did about as well as first posts, not better, so letting them through
+  would add cards without adding edge. Once a day stays.
+- R22.3 Reopen only if 10 trading days of outcomes show escalations clearly beating first posts.
+  Escalations aren't logged since PR #22 (they're never sent), so that would first need them
+  logged as filtered.
 
 ## 4. Settings summary
 
@@ -469,8 +477,8 @@ Next:
 3. R17 and R18, which need 10 trading days of outcomes.
 4. Count R19 on a week of tape (`--set UOA_RATIO_SPREADS_ENABLED=true --compare`), then decide whether to turn it on.
 5. R20.1 is recording 15- and 30-minute outcomes from Dec 14; days before that have none.
-6. Replay week 1 with `--set UOA_0DTE_IGNORE_VOL_OI=true` (R21.2) and decide; build R22 next;
-   R20.2–R20.4 after 10 trading days.
+6. Replay week 1 with `--set UOA_0DTE_IGNORE_VOL_OI=true` (R21.2) and decide; R20.2–R20.4
+   after 10 trading days.
 
 Note: the ticker volume baseline (`rel_volume`) needs 5 complete days of history and started on
 Dec 11, so R14.1's "ticker volume above normal" confirmation first works around Dec 18. Until

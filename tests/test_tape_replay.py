@@ -131,6 +131,23 @@ class ReplayTests(unittest.TestCase):
         self.assertIn("HIGH 1", text)
         self.assertIn("measured 1 of 2", text)
 
+    def test_held_back_legs_are_scored_at_the_close_by_reason(self):
+        # R19.3 compares the legs a setting would hold back with the cards that stay
+        def held(symbol, reason, ask, close):
+            return {"sent_at": SCAN_1.isoformat(), "ticker": "AAA", "strike": 600.0, "side": "CALL", "dte": 4,
+                    "option_symbol": symbol, "severity": "HIGH", "route": "filtered", "filter_reason": reason,
+                    "option_ask": ask, "outcomes": {"close": {"underlying": 600.0, "option": close}}}
+        records = [held("A1", "ratio_spread", 2.0, 1.0), held("A2", "ratio_spread", 2.0, 3.0),
+                   held("A2", "ratio_spread", 2.0, 3.0), held("B1", "spread", 2.0, 2.2)]
+        text = replay.summary(records, "variant")
+        self.assertIn("Held back: ratio_spread 2 · spread 1", text)
+        self.assertIn("Held back at close: ratio_spread 2 signals · win 50% · avg +0%", text)
+        self.assertIn("spread 1 signals · win 100% · avg +10%", text)
+
+    def test_no_held_back_close_line_without_prices(self):
+        text = replay.summary([], "current")
+        self.assertIn("Held back at close: none measured", text)
+
     def test_compare_prints_both_runs(self):
         text = replay.compare_text(day_rows(), [], Settings(), Settings(daily_card_budget=1), {"UOA_DAILY_CARD_BUDGET": "1"})
         self.assertIn("current", text)

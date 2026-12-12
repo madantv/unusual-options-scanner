@@ -266,9 +266,11 @@ class Scanner:
         return kept
 
     def hold_back_spreads(self, alerts, moves):
-        """Drop alerts that look like one leg of a spread or roll (R12.5) and log them as filtered."""
+        """Drop alerts that look like one leg of a spread or roll (R12.5), or of a ratio spread or
+        butterfly when turned on (R19), and log them as filtered."""
         kept = []
-        for alert in mark_spread_legs(alerts, moves, self.settings.spread_max_volume_diff):
+        for alert in mark_spread_legs(alerts, moves, self.settings.spread_max_volume_diff,
+                                      self.settings.ratio_spreads_enabled):
             if alert.filter_reason:
                 self.log_filtered(alert)
             else:

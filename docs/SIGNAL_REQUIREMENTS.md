@@ -1,6 +1,6 @@
 # Signal Quality Requirements
 
-Status: living document · R1–R16 done, R17–R19 proposed · Started 2026-12-10 · Updated 2026-12-12 ·
+Status: living document · R1–R16 done, R19 built (off), R17–R18 proposed · Started 2026-12-10 · Updated 2026-12-12 ·
 Owner: scanner
 
 How this document is kept: every new requirement gets a section here before its code is written,
@@ -357,15 +357,22 @@ Open question since R2. Flow sold at the bid is often premium selling, not a bet
 - R18.2 Then choose one: keep it as today; label it "sold, likely premium selling" and never
   EXTREME; give it its own channel; or drop it. Replay the choice before shipping it.
 
-### R19 (P2): Unequal-size multi-leg orders *(proposed)*
+### R19 (P2): Unequal-size multi-leg orders *(built, off until counted: `app/filters.py`)*
 
 R12.5 matches legs of the same size, so butterflies (1:2:1) and ratio spreads (1:2) still post
 their legs as one-way flow.
 
-- R19.1 Extend the spread match to legs whose 5-minute volume is in a 1:2 ratio (within
-  `UOA_SPREAD_MAX_VOLUME_DIFF`), on one expiry, with the doubled leg on the opposite side.
-- R19.2 Count how often it would fire on a week of tape before turning it on, since dense 0DTE
-  ladders make chance 1:2 matches more likely than chance 1:1 ones.
+- R19.1 With `UOA_RATIO_SPREADS_ENABLED=true`, also hold back a leg when another leg of the same
+  ticker, call/put and expiry, at a different strike and on the opposite side, traded twice its
+  size (or half), within `UOA_SPREAD_MAX_VOLUME_DIFF`. A butterfly is two such pairs sharing the
+  doubled body, so pairwise matching catches it without a three-leg search. Rolls stay 1:1 only.
+- R19.2 These legs get their own filter reason, `ratio_spread`, so replay and the R16 card count
+  them apart from R12.5's `spread`. Off by default: count it first with
+  `python -m app.replay DAY --set UOA_RATIO_SPREADS_ENABLED=true --compare` on a week of tape,
+  since dense 0DTE ladders make chance 1:2 matches more likely than chance 1:1 ones.
+- R19.3 Turn it on if the held-back legs did no better at the close than the cards that stayed.
+  `--compare` prints both: "At close" for the cards sent and "Held back at close" per reason,
+  priced from the live log (with R19 off live, those legs were sent, so they have close prices).
 
 ## 4. Settings summary
 
@@ -390,6 +397,7 @@ their legs as one-way flow.
 | `UOA_TAPE_ENABLED` | R15.1 | `true` |
 | `UOA_TAPE_KEEP_DAYS` | R15.1 | `30` |
 | `UOA_CALIBRATION_ENABLED`, `UOA_CALIBRATION_HOUR`, `UOA_CALIBRATION_MINUTE` | R16.1 | `true`, `16`, `45` |
+| `UOA_RATIO_SPREADS_ENABLED` | R19.1 | `false` |
 
 New settings go in `app/config.py`, `.env.example` and the README, in the same change.
 
@@ -402,13 +410,13 @@ New settings go in `app/config.py`, `.env.example` and the README, in the same c
 
 ## 6. Build order
 
-Shipped, in order (PRs #5–#27): R1, R3, R2, R12, R4, R5, R6, R7, R8, R9, R10, R11, R13, R12.5, R14, R15, R16.
+Shipped, in order (PRs #5–#28): R1, R3, R2, R12, R4, R5, R6, R7, R8, R9, R10, R11, R13, R12.5, R14, R15, R16, R19 (off).
 
 Next:
 1. Let R14 and R15 run a week, then check the tape size (`taped=` per scan) and the cards a day.
 2. Read the first R16 calibration card (Friday, Dec 18) before changing any setting.
 3. R17 and R18, which need 10 trading days of outcomes.
-4. R19, after a week of tape shows how often it would fire.
+4. Count R19 on a week of tape (`--set UOA_RATIO_SPREADS_ENABLED=true --compare`), then decide whether to turn it on.
 
 ## 7. Open questions
 

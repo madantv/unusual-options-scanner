@@ -68,7 +68,8 @@ class ScoringTests(unittest.TestCase):
     def test_require_aggressor_blocks_unbought_whales_and_extreme(self):
         whale_snap = dict(volume=50_000, oi=40_000, mark=20.0, dte=45, bid=19.9, ask=20.1)
         sold = evaluate_contract(snap(last=19.9, **whale_snap), 50_000, Thresholds(require_aggressor=True))
-        bought = evaluate_contract(snap(last=20.1, **whale_snap), 50_000, Thresholds(require_aggressor=True))
+        # bought at the ask plus ticker volume 4x normal: the two confirmations EXTREME needs (R14.1)
+        bought = evaluate_contract(snap(last=20.1, **whale_snap), 50_000, Thresholds(require_aggressor=True), rel_volume=4.0)
         self.assertFalse(sold.long_dated_whale)
         self.assertNotEqual(sold.severity, Severity.EXTREME)
         self.assertTrue(bought.long_dated_whale)

@@ -268,6 +268,31 @@ e.g. the SPY 710C 0DTE nine times.
 
 *(Done.)*
 
+### R14 (P0): Severity that means something, and a daily card budget *(done: `rules.confirmations`, `app/card_budget.py`)*
+
+On 2026-12-11 the scanner sent 275 distinct contracts (G1: 20–60) and 52% were EXTREME (G2: under
+10%). EXTREME came from size alone: $5M+ estimated premium, or an extreme vol/OI with a high score.
+
+- R14.1 **EXTREME needs confirmation.** A contract alert that would be EXTREME stays EXTREME only
+  with at least `UOA_EXTREME_MIN_CONFIRMATIONS` (default 2) of:
+  - bought at or above the ask (R2 `BUY`)
+  - ticker-side volume at least `UOA_REL_VOLUME_MIN` times its normal (R6)
+  - an IV rise with a 5-minute volume burst (R9; never on 0DTE)
+  - vol/OI at or above the extreme ratio (new positions, not churn)
+  Otherwise it is HIGH, and the card says which confirmations were missing. Clusters of 5+
+  strikes stay EXTREME (R5): the cluster is itself the confirmation.
+- R14.2 **Daily card budget.** At most `UOA_DAILY_CARD_BUDGET` (default 60; 0 turns it off) alerts
+  are posted per trading day across all channels. Weaker alerts give way first as it fills:
+  WATCH and UNUSUAL may use the first half, HIGH the first 80%, and EXTREME the whole budget.
+  Each cycle spends it strongest first. The count survives restarts.
+- R14.3 Alerts held back by the budget are logged once per contract per day as filtered with
+  reason `over_budget` (R12.4), so the scorecard shows what the budget cost. They aren't marked
+  sent.
+- R14.4 The scorecard shows the day's card count and EXTREME share against G1 and G2.
+
+Replaying 2026-12-11 with the confirmations recorded that day (trade side and vol/OI; relative
+volume and IV change weren't logged yet): 12 of 143 EXTREME alerts keep the label, 4% of cards.
+
 ## 4. Settings summary
 
 | Setting | Req | Default |
@@ -279,6 +304,8 @@ e.g. the SPY 710C 0DTE nine times.
 | `UOA_CLUSTER_MIN_CONTRACTS` | R5.2 | existing |
 | `UOA_MIN_REL_VOLUME` | R6.3 | `3.0` |
 | `UOA_IV_JUMP_POINTS` | R9.3 | `2.0` |
+| `UOA_EXTREME_MIN_CONFIRMATIONS` | R14.1 | `2` |
+| `UOA_DAILY_CARD_BUDGET` | R14.2 | `60` |
 
 New settings go in `app/config.py`, `.env.example` and the README, in the same change.
 

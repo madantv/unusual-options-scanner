@@ -69,7 +69,8 @@ def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds
     # 0DTE IV swings several points in minutes from expiry mechanics alone, so R9 skips it.
     if snapshot.contract.dte == 0:
         iv_change = None
-    if iv_change is not None and iv_change >= thresholds.iv_rise_min and volume_delta_5m >= min_delta:
+    iv_burst = iv_change is not None and iv_change >= thresholds.iv_rise_min and volume_delta_5m >= min_delta
+    if iv_burst:
         score += 1
         reasons.append(f"IV up {iv_change:.1f} pts with a 5m volume burst")
     if trade_side == TradeSide.BUY:
@@ -91,6 +92,12 @@ def evaluate_contract(snapshot: OptionSnapshot, volume_delta_5m: int, thresholds
         severity = Severity.HIGH
     if capped and severity == Severity.EXTREME:
         severity = Severity.HIGH
+    if severity == Severity.EXTREME:
+        confirmed = confirmations(trade_side, rel_volume, iv_burst, ratio, thresholds)
+        if len(confirmed) < thresholds.extreme_min_confirmations:
+            severity = Severity.HIGH
+            reasons.append(f"EXTREME needs {thresholds.extreme_min_confirmations} confirmations, had "
+                           f"{len(confirmed)}{': ' + ', '.join(confirmed) if confirmed else ''}")
     return Alert("contract", severity, title, snapshot, reasons, volume_delta_5m, premium,
                  long_dated_whale=long_dated_whale, trade_side=trade_side,
                  filter_reason=filter_reason(snapshot, thresholds),
@@ -116,6 +123,19 @@ def has_long_dte_signal(snapshot: OptionSnapshot, premium: float, ratio: float |
         and ratio is not None
         and ratio >= thresholds.long_dte_min_vol_oi
     )
+
+
+def confirmations(trade_side: TradeSide, rel_volume: float | None, iv_burst: bool, ratio: float | None,
+                  thresholds: Thresholds) -> list[str]:
+    """R14.1: evidence beyond size that EXTREME flow is a real one-way bet. iv_burst is already False
+    on 0DTE, where expiry mechanics alone move IV."""
+    checks = [
+        ("bought at ask", trade_side == TradeSide.BUY),
+        ("ticker volume above normal", rel_volume is not None and rel_volume >= thresholds.rel_volume_min),
+        ("IV rising", iv_burst),
+        ("new positions (vol/OI)", ratio is not None and ratio >= thresholds.vol_oi_extreme),
+    ]
+    return [name for name, passed in checks if passed]
 
 
 def severity_for(score: int, premium: float, ratio: float | None, thresholds: Thresholds) -> Severity:

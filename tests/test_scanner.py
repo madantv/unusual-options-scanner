@@ -254,7 +254,7 @@ class ScannerUnitTests(unittest.TestCase):
             self.assertFalse(AlertDeduper(os.path.join(tmp, "state.json")).should_send_contract(bigger))  # restart
 
     def test_severity_escalation(self):
-        alert = evaluate_contract(snap(volume=10000, oi=500, mark=3), 8000, Thresholds())
+        alert = evaluate_contract(snap(volume=10000, oi=500, mark=3), 8000, Thresholds(), rel_volume=4.0)
         self.assertEqual(alert.severity, Severity.EXTREME)
         self.assertEqual(DiscordNotifier("").payload(alert)["embeds"][0]["color"], 0x3498DB)
 
@@ -352,6 +352,7 @@ class ScannerUnitTests(unittest.TestCase):
         scanner.deduper = Mock(should_send_contract=Mock(return_value=True), should_send_ticker=Mock(return_value=False))
         scanner.discord = Mock(send_group=Mock(return_value=True))
         scanner.notifiers = {"main": scanner.discord}
+        scanner.card_budget = Mock(used=Mock(return_value=0))
         scanner.alert_log = Mock()
         scanner.run_once()
         self.assertEqual(scanner.discord.send_group.call_count, 2)
@@ -449,7 +450,7 @@ class ScannerUnitTests(unittest.TestCase):
         self.assertEqual(activity["value"], "$36,000")
 
     def test_compact_group_preserves_alert_details(self):
-        extreme = evaluate_contract(snap(symbol="NVDA", volume=10000, oi=500, mark=3), 8000, Thresholds())
+        extreme = evaluate_contract(snap(symbol="NVDA", volume=10000, oi=500, mark=3), 8000, Thresholds(), rel_volume=4.0)
         put = evaluate_contract(snap(symbol="AMD", side=OptionSide.PUT, volume=6482, oi=903, mark=2.5), 2141, Thresholds())
         normal = evaluate_contract(snap(symbol="MU", volume=500, oi=100, mark=1), 360, Thresholds(min_score=3))
         alerts = [extreme, put, normal]

@@ -80,6 +80,7 @@ class ScannerTests(unittest.TestCase):
         scanner.deduper = Mock(should_send_contract=Mock(return_value=True), should_send_ticker=Mock(return_value=True))
         scanner.discord = Mock(send_group=Mock(return_value=True))
         scanner.notifiers = {"main": scanner.discord}
+        scanner.card_budget = Mock(used=Mock(return_value=0))
         scanner.alert_log = Mock()
         scanner.filtered_logged = set()
         return scanner

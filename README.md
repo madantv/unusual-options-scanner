@@ -8,6 +8,8 @@ For local Python setup, a bounded mock run, and validation commands, see
 Planned signal-quality improvements are tracked in
 [Signal quality requirements](docs/SIGNAL_REQUIREMENTS.md).
 
+[User guide](docs/USER_GUIDE.md): how to read the cards and reports, one requirement at a time.
+
 [Architecture and detailed design](docs/ARCHITECTURE.md).
 
 Every alert sent to Discord is logged to `$DATA_DIR/alert_log.jsonl`, and the scanner

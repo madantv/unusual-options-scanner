@@ -53,13 +53,15 @@ uv pip check --python .venv/bin/python
 ```
 
 Bootstrap verification passed all 53 existing tests and completed the five-cycle
-mock run. The tests use fixtures and a temporary localhost auth server. No real
+mock run. The tests use fixtures and mocked token readers. No real
 Schwab data or live authentication has been verified by these checks.
 
 ## Prepare live mode
 
-Configure `SCHWAB_CLIENT_ID`, `SCHWAB_CLIENT_SECRET`, and the appropriate Schwab
-OAuth token in `.env`; see [the authorization guide](RAILWAY_SETUP.md). Use
+Register the scanner with the shared helix-schwab-auth broker and set
+`HELIX_AUTH_CREDENTIALS_FILE` in `.env`; see
+[Schwab Authentication](../README.md#schwab-authentication). The scanner never
+holds Schwab keys or refreshes tokens. Use
 `SCANNER_MODE=live`, `DATA_DIR=data/live`, and the normal
 `UOA_POLL_SECONDS=60`. Keep mock and live state in separate directories.
 A blank Discord webhook leaves external notifications disabled.

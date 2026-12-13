@@ -162,12 +162,27 @@ Scorecard settings: `UOA_SCORECARD_ENABLED` (default `true`), `UOA_SCORECARD_HOU
 **Scan tape and replay (R15)** and the **weekly calibration card (R16)** have their own sections
 below.
 
-## Required Railway Variables
+## Schwab Authentication
+
+The scanner reads its Schwab access token from the shared
+[helix-schwab-auth](https://github.com/madantv/helix-schwab-auth) broker that serves all the
+trading tools. It holds no Schwab keys, never refreshes a token and never runs OAuth itself, so it
+can't break the refresh chain the other apps share. One-time setup, on the machine that runs the
+broker:
+
+```bash
+schwab-auth register-app unusual-options-scanner --read-only --credentials ~/.schwab-shared/apps/unusual-options-scanner.json
+```
+
+Then set `HELIX_AUTH_CREDENTIALS_FILE` to that file in `.env`. If scans fail with "Schwab token
+unavailable", check `schwab-auth broker-check --credentials ~/.schwab-shared/apps/unusual-options-scanner.json`
+and, when it says authorization needs attention, run `schwab-auth broker-login`. The broker listens on
+loopback only, so live mode runs on the same machine as the broker, not on Railway.
+
+## Required Variables
 
 ```text
-SCHWAB_CLIENT_ID=
-SCHWAB_CLIENT_SECRET=
-SCHWAB_REFRESH_TOKEN=
+HELIX_AUTH_CREDENTIALS_FILE=~/.schwab-shared/apps/unusual-options-scanner.json
 DISCORD_UNUSUAL_OPTIONS_WEBHOOK=
 SCANNER_MODE=live
 SCANNER_TIMEZONE=America/New_York
@@ -192,10 +207,6 @@ matching row wins.
 | #daily-recap | `DISCORD_DAILY_RECAP_WEBHOOK` | 16:05 ET flow report, 16:30 ET scorecard and PDF, Friday 16:45 ET weekly calibration |
 | #follow-ups | `DISCORD_FOLLOWUPS_WEBHOOK` | 09:00 ET open interest check |
 | #scanner-status | `DISCORD_SCANNER_STATUS_WEBHOOK` | Startup, scan errors (once an hour per error type) and recovery |
-
-For initial authorization without Telegram, follow
-[`docs/RAILWAY_SETUP.md`](docs/RAILWAY_SETUP.md). The scanner accepts the full
-Schwab redirect URL through a temporary `SCHWAB_AUTH_CALLBACK_URL` variable.
 
 ## Replay a Day
 

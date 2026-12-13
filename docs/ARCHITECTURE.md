@@ -38,10 +38,10 @@ flowchart LR
         OAI[(OpenAI Responses API)]
     end
 
-    subgraph host[Host: Mac or Railway]
+    subgraph host[Host: Mac]
         SCAN[Scanner worker<br/>python -m app.main]
         PRE[Pre-market worker<br/>python -m app.premarket_worker]
-        AUTH[Auth web page<br/>/schwab-auth, inside the scanner]
+        AUTH[helix-schwab-auth broker<br/>shared token owner, loopback :8793]
         FS[(data/&lt;mode&gt;/<br/>JSON · JSONL · tape · PDFs)]
     end
 
@@ -50,8 +50,8 @@ flowchart LR
         CH2[#sentiment · #follow-ups<br/>#daily-recap · #scanner-status]
     end
 
-    OP([Operator browser]) -- one-time OAuth login --> AUTH
-    AUTH --> SCAN
+    OP([Operator: schwab-auth broker-login]) -- OAuth consent when needed --> AUTH
+    AUTH -- short-lived access token --> SCAN
     SCAN -- REST, paced 0.5s --> SCH
     SCAN -- daily refresh --> NAS
     SCAN <--> FS
@@ -64,7 +64,7 @@ flowchart LR
 
 | Boundary | Direction | Notes |
 |---|---|---|
-| Schwab Market Data API | read | OAuth 2 with refresh tokens; one pacer keeps requests at least 0.5 s apart; 429s retried with `Retry-After` |
+| Schwab Market Data API | read | Access token from the shared helix-schwab-auth broker (the scanner never refreshes); one pacer keeps requests at least 0.5 s apart; 429s retried with `Retry-After` |
 | Discord | write | One webhook per channel; alerts, reports, files. Unconfigured channels fall back to #unusual-options |
 | Nasdaq earnings calendar | read | Public calendar, refreshed once a day on a background thread (R10) |
 | OpenAI | read/write | Pre-market worker only; not part of the scan path |
@@ -96,7 +96,6 @@ flowchart TB
         schwab[schwab.py<br/>SchwabClient]
         mock[mock.py<br/>MockData]
         rate[rate_limit.py]
-        authsrv[auth_server.py]
         hours[market_hours.py]
     end
 
@@ -146,10 +145,9 @@ flowchart TB
 |---|---|---|
 | `scanner.py` | Main loop, one scan (`run_once`), every timed job, wiring | `Scanner`, `select_alerts`, `alert_rank` |
 | `config.py` | All settings from env vars; per-ticker-group thresholds | `Settings`, `Thresholds`, `load_settings`, `thresholds_for` |
-| `schwab.py` | Chains, quotes, marks, open interest, candles; OAuth tokens | `SchwabClient` |
+| `schwab.py` | Chains, quotes, marks, open interest, candles; access token via helix-schwab-auth | `SchwabClient` |
 | `mock.py` | Synthetic chains for `SCANNER_MODE=mock` | `MockData` |
 | `rate_limit.py` | Minimum gap between requests; retry delay | `RequestPacer`, `retry_after_seconds` |
-| `auth_server.py` | Browser page to finish Schwab OAuth; token broker for the pre-market worker | `start_auth_server` |
 | `rules.py` | Score a contract, pick severity, require EXTREME confirmations | `evaluate_contract`, `severity_for`, `confirmations` |
 | `trade_side.py` | Bought at ask / sold at bid from last print vs quote (R2) | `classify_trade_side` |
 | `filters.py` | Stock-like, wide-spread, spread/roll and ratio-spread legs (R12, R12.5, R19) | `filter_reason`, `mark_spread_legs` |
@@ -484,24 +482,26 @@ worst allows a repeat post or a re-run job that day.
 | `daily_options_report.json` | `DailyOptionsReport` | Day's flow for the 16:05 report | per day |
 | `*_state.json` (scorecard, oi_check, calibration) | `ScorecardSchedule` | Last date each job ran | per day |
 | `reports/*.pdf` | `pdf_report` | Daily PDF reports | permanent |
-| `schwab_tokens.json` (+ `.lock`) | `SchwabClient` | OAuth access and refresh tokens | refreshed automatically |
 
 ---
 
 ## 10. External integrations
 
 **Schwab.** `SchwabClient.get` sends every request through one `RequestPacer` (default 0.5 s
-apart). A 401 triggers one token refresh and a retry; a 429 waits for `Retry-After` and retries.
-Tokens are refreshed under a file lock so two processes can't both spend the refresh token.
+apart). The access token comes from the shared helix-schwab-auth broker through
+`HelixReaderClient` (credentials in `HELIX_AUTH_CREDENTIALS_FILE`), read fresh for each request. A 401
+retries once with a freshly read token, then fails with a `broker-login` hint; a 429 waits for
+`Retry-After` and retries. The scanner holds no Schwab keys and never calls the OAuth token
+endpoint, so it can't rotate the refresh token out from under the other trading tools.
 Chains are fetched per symbol after one batched quote for spot prices, and are trimmed to strikes within `UOA_STRIKE_RANGE_PCT` (10%) of spot
 and `UOA_MAX_DTE` (60) days. SPX is fetched as `$SPX` and limited to SPXW weeklies; delayed SPX
 data is rejected.
 
-**OAuth setup.** When `PORT` is set (Railway), `auth_server.py` serves `/schwab-auth`, protected
-by `SCHWAB_AUTH_SETUP_KEY` (checked in constant time on submit): the operator logs in at Schwab
-and pastes the redirect URL back. The
-same server exposes `/schwab-token` behind `SCHWAB_TOKEN_BROKER_KEY` (constant-time compare), so
-the pre-market worker can borrow a short-lived access token without its own login.
+**Schwab authorization.** One `schwab-auth broker` process owns the Schwab developer app for every
+trading tool: it runs OAuth, refreshes tokens and serves short-lived access tokens on loopback. The
+scanner is a registered read-only app (`schwab-auth register-app unusual-options-scanner
+--read-only`). When the broker needs consent, the operator runs `schwab-auth broker-login`; the
+scanner picks up the new token on its next request with no restart.
 
 **Discord.** `DiscordNotifier` posts embeds (`send_group`, `send_payload`) and files
 (`send_file`). Webhook URLs come only from env vars and are never logged.
@@ -557,15 +557,12 @@ environment and reloads settings, so any setting can be tested on tape without a
 
 ```mermaid
 flowchart LR
-    subgraph local[Mac, current]
+    subgraph local[Mac]
+        broker[schwab-auth broker<br/>launchd, loopback :8793]
         term[Terminal tab<br/>uv run --env-file .env<br/>python -m app.main]
     end
-    subgraph rail[Railway, supported]
-        proc[Procfile worker:<br/>python -m app.main]
-        port[PORT set → auth page]
-    end
+    broker -- access token --> term
     term --> data1[(data/live)]
-    proc --> data2[(volume)]
 ```
 
 - **Run live:** `uv run --no-project --env-file .env -- .venv/bin/python -m app.main`
@@ -577,7 +574,10 @@ flowchart LR
   idempotent per day, so restarts never double-post.
 - Setup guides: [LOCAL_SETUP.md](LOCAL_SETUP.md), [RAILWAY_SETUP.md](RAILWAY_SETUP.md).
 
-Dependencies are deliberately small: `requests` and `reportlab`, plus the standard library.
+Dependencies are deliberately small: `requests`, `reportlab` and `helix-schwab-auth` (the shared
+token reader, pinned to a reviewed commit), plus the standard library. Live mode must run on the
+broker's machine, since the broker listens on loopback only; Railway now hosts only the pre-market
+cron services.
 
 ---
 
@@ -589,7 +589,8 @@ Dependencies are deliberately small: `requests` and `reportlab`, plus the standa
 - **Scanner:** `Scanner.__new__` with mocked data, notifiers and state to test `run_once` paths
   (routing, budget, spread hold-back, tape).
 - **End to end:** replay runs the real `run_once` over synthetic tapes; mock mode runs the whole
-  loop. `test_auth_server` binds a local port, so it needs a sandbox that allows that.
+  loop. `test_schwab_token` checks the shared-token path with a mocked reader, including that no
+  request ever reaches the OAuth token endpoint.
 
 ---
 

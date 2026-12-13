@@ -1,58 +1,44 @@
-import base64
-import fcntl
-import json
 import logging
 import math
 import os
-import threading
 import time
-from contextlib import contextmanager
 from datetime import datetime, timedelta
-from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 import requests
+from helix_schwab_auth import HelixReaderClient, SchwabAuthError
+from helix_schwab_auth.broker import BrokerError
 
 from .config import Settings
 from .models import OptionContract, OptionSide, OptionSnapshot
-from .oauth import callback_code
 from .rate_limit import RequestPacer, retry_after_seconds
 from .volume_baseline import baseline_key
 
 # IV readings at or above this (percentage points) are placeholders, not real values.
 MAX_IMPLIED_VOL = 1000
 LOG = logging.getLogger(__name__)
-AUTH_URL = "https://api.schwabapi.com/v1/oauth/authorize"
-TOKEN_URL = "https://api.schwabapi.com/v1/oauth/token"
 BASE_URL = "https://api.schwabapi.com/marketdata/v1"
-REDIRECT_URI = os.getenv("SCHWAB_REDIRECT_URI", "https://127.0.0.1")
 # Schwab market data allows about 120 requests per minute; 0.5s spacing stays at that ceiling.
 MIN_REQUEST_INTERVAL = float(os.getenv("SCHWAB_MIN_REQUEST_INTERVAL", "0.5") or 0.5)
 MAX_RATE_LIMIT_RETRIES = 3
 QUOTE_BATCH_SIZE = 200
+# Read a fresh token on every request so a 401 retry sees the broker's newest one (~2 loopback calls/s).
+TOKEN_CACHE_SECONDS = 0
+AUTH_HELP = ("Schwab token unavailable from the shared helix-schwab-auth broker. Check `schwab-auth broker-check "
+             "--credentials $HELIX_AUTH_CREDENTIALS_FILE`; if it needs attention, run `schwab-auth broker-login`")
+TOKEN_ERRORS = (SchwabAuthError, BrokerError, OSError, ValueError)
 
 
 class SchwabClient:
-    """Minimal read-only Schwab client, refactored from the existing Trading Scanner auth flow."""
+    """Minimal read-only Schwab market-data client. Tokens come from the shared helix-schwab-auth
+    owner; this client never refreshes or exchanges OAuth codes itself."""
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, token_reader=None):
         self.settings = settings
         # ticker:side -> volume over the whole fetched chain in the latest option_snapshots call (R6)
         self.chain_volumes: dict[str, int] = {}
-        self.client_id = os.getenv("SCHWAB_CLIENT_ID", "")
-        self.client_secret = os.getenv("SCHWAB_CLIENT_SECRET", "")
-        self.seed_refresh_token = os.getenv("SCHWAB_REFRESH_TOKEN", "")
-        self.seed_access_token = os.getenv("SCHWAB_ACCESS_TOKEN", "")
-        self.auth_callback_url = os.getenv("SCHWAB_AUTH_CALLBACK_URL", "")
-        self._thread_token_lock = threading.RLock()
         self.pacer = RequestPacer(MIN_REQUEST_INTERVAL)
-        os.makedirs(settings.data_dir, exist_ok=True)
-        self.token_file = os.path.join(settings.data_dir, "schwab_tokens.json")
-        if self.auth_callback_url and not os.path.exists(self.token_file):
-            try:
-                self.exchange_callback_url(self.auth_callback_url)
-            except Exception as exc:
-                LOG.warning("Temporary Schwab callback variable failed: %s", exc)
+        self._token_reader = token_reader
 
     def option_snapshots(self, symbols: list[str]) -> list[OptionSnapshot]:
         prices = self.quote_prices([symbol for symbol in symbols if symbol != "SPX"])
@@ -147,7 +133,7 @@ class SchwabClient:
         return prices
 
     def get(self, endpoint: str, params: dict | None = None) -> dict:
-        refreshed = False
+        retried_unauthorized = False
         rate_limit_retries = 0
         while True:
             self.pacer.wait()
@@ -158,9 +144,11 @@ class SchwabClient:
                 params=params or {},
                 timeout=15,
             )
-            if resp.status_code == 401 and not refreshed:
-                refreshed = True
-                self.refresh_after_unauthorized(access_token)
+            if resp.status_code == 401:
+                if retried_unauthorized:
+                    raise RuntimeError(f"Schwab rejected the shared token for {endpoint}. {AUTH_HELP}")
+                # The owner may have rotated the token mid-request; retry once with a fresh read.
+                retried_unauthorized = True
                 continue
             if resp.status_code == 429 and rate_limit_retries < MAX_RATE_LIMIT_RETRIES:
                 rate_limit_retries += 1
@@ -171,109 +159,18 @@ class SchwabClient:
             resp.raise_for_status()
             return resp.json()
 
-    def headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.access_token()}", "Accept": "application/json"}
-
     def access_token(self) -> str:
-        tokens = self.load_tokens()
-        if not tokens:
-            raise RuntimeError(f"Schwab auth required. Authorize at: {self.authorization_url()}")
-        if expired(tokens):
-            with self.token_lock():
-                tokens = self.load_tokens()
-                if expired(tokens):
-                    tokens = self.refresh_tokens(tokens)
-        token = tokens.get("access_token")
-        if not token:
-            raise RuntimeError(f"Schwab auth required. Authorize at: {self.authorization_url()}")
-        return token
+        try:
+            return self.token_reader().access_token()
+        except TOKEN_ERRORS as exc:
+            raise RuntimeError(f"{AUTH_HELP} ({type(exc).__name__}: {exc})") from exc
 
-    def authorization_url(self) -> str:
-        query = urlencode({
-            "response_type": "code",
-            "client_id": self.client_id,
-            "redirect_uri": REDIRECT_URI,
-            "scope": "readonly",
-        })
-        return f"{AUTH_URL}?{query}"
-
-    def load_tokens(self) -> dict:
-        if os.path.exists(self.token_file):
-            with open(self.token_file, "r") as f:
-                return json.load(f)
-        if self.seed_refresh_token:
-            return {
-                "refresh_token": self.seed_refresh_token,
-                "access_token": self.seed_access_token,
-                "expires_in": int(os.getenv("SCHWAB_EXPIRES_IN", "0") or 0),
-                "saved_at": float(os.getenv("SCHWAB_TOKEN_SAVED_AT", "0") or 0),
-            }
-        return {}
-
-    def save_tokens(self, tokens: dict) -> None:
-        tokens["saved_at"] = time.time()
-        os.makedirs(os.path.dirname(self.token_file), exist_ok=True)
-        temporary = f"{self.token_file}.{os.getpid()}.tmp"
-        with open(temporary, "w") as f:
-            json.dump(tokens, f, indent=2)
-        os.replace(temporary, self.token_file)
-
-    def refresh_after_unauthorized(self, failed_access_token: str) -> None:
-        with self.token_lock():
-            tokens = self.load_tokens()
-            if tokens.get("access_token") == failed_access_token:
-                self.refresh_tokens(tokens)
-
-    @contextmanager
-    def token_lock(self):
-        with self._thread_token_lock:
-            with open(f"{self.token_file}.lock", "a") as handle:
-                fcntl.flock(handle, fcntl.LOCK_EX)
-                try:
-                    yield
-                finally:
-                    fcntl.flock(handle, fcntl.LOCK_UN)
-
-    def refresh_tokens(self, tokens: dict) -> dict:
-        if not self.client_id or not self.client_secret:
-            raise RuntimeError("SCHWAB_CLIENT_ID and SCHWAB_CLIENT_SECRET are required")
-        basic = base64.b64encode(f"{self.client_id}:{self.client_secret}".encode()).decode()
-        resp = requests.post(
-            TOKEN_URL,
-            headers={"Authorization": f"Basic {basic}", "Content-Type": "application/x-www-form-urlencoded"},
-            data={"grant_type": "refresh_token", "refresh_token": tokens.get("refresh_token", "")},
-            timeout=15,
-        )
-        if resp.status_code in (400, 401, 403):
-            raise RuntimeError("Schwab refresh token is expired or invalid; generate a fresh refresh token")
-        resp.raise_for_status()
-        new_tokens = resp.json()
-        if "refresh_token" not in new_tokens:
-            new_tokens["refresh_token"] = tokens.get("refresh_token")
-        self.save_tokens(new_tokens)
-        return new_tokens
-
-    def exchange_callback_url(self, callback_url: str) -> dict:
-        if not self.client_id or not self.client_secret:
-            raise RuntimeError("SCHWAB_CLIENT_ID and SCHWAB_CLIENT_SECRET are required")
-        code = callback_code(callback_url)
-        if not code:
-            raise RuntimeError("SCHWAB_AUTH_CALLBACK_URL does not contain a Schwab authorization code")
-        basic = base64.b64encode(f"{self.client_id}:{self.client_secret}".encode()).decode()
-        resp = requests.post(
-            TOKEN_URL,
-            headers={"Authorization": f"Basic {basic}", "Content-Type": "application/x-www-form-urlencoded"},
-            data={"grant_type": "authorization_code", "code": code, "redirect_uri": REDIRECT_URI},
-            timeout=15,
-        )
-        if resp.status_code in (400, 401, 403):
-            detail = oauth_error_detail(resp)
-            raise RuntimeError(f"Schwab authorization exchange rejected ({resp.status_code}): {detail}")
-        resp.raise_for_status()
-        tokens = resp.json()
-        self.save_tokens(tokens)
-        LOG.info("Schwab authorization completed; remove SCHWAB_AUTH_CALLBACK_URL from Railway")
-        return tokens
+    def token_reader(self) -> HelixReaderClient:
+        """Created on first use, so tests and offline tools can build a client without broker credentials.
+        Reads HELIX_AUTH_CREDENTIALS_FILE (broker mode) or falls back to the shared tokens.db."""
+        if self._token_reader is None:
+            self._token_reader = HelixReaderClient(snapshot_ttl_sec=TOKEN_CACHE_SECONDS)
+        return self._token_reader
 
     def _parse_side(self, symbol: str, exp_map: dict, side: OptionSide, underlying: float, now: datetime,
                     prev_close: float | None = None) -> list[OptionSnapshot]:
@@ -361,18 +258,6 @@ def quote_open_interest(data: dict, symbol: str) -> int | None:
 def quote_mark(data: dict, symbol: str) -> float | None:
     quote = data.get(symbol, {}).get("quote", {})
     return num(quote.get("mark")) or midpoint(num(quote.get("bidPrice")), num(quote.get("askPrice"))) or num(quote.get("lastPrice"))
-
-
-def expired(tokens: dict) -> bool:
-    return time.time() > tokens.get("saved_at", 0) + tokens.get("expires_in", 1800) - 300
-
-
-def oauth_error_detail(response) -> str:
-    try:
-        payload = response.json()
-        return str(payload.get("error_description") or payload.get("error") or "authorization rejected")[:300]
-    except (TypeError, ValueError):
-        return "authorization rejected"
 
 
 def parse_expiration(exp_key: str):

@@ -40,11 +40,9 @@ class Scanner:
         if settings.mode == "mock":
             self.data = MockData(settings)
         else:
-            from .auth_server import start_auth_server
             from .schwab import SchwabClient
 
             self.data = SchwabClient(settings)
-            start_auth_server(self.data)
         self.notifiers = build_notifiers(settings.discord_webhook, settings.route_webhooks)
         self.discord = self.notifiers["main"]
         self.status = StatusReporter(self.notifiers.get(STATUS))

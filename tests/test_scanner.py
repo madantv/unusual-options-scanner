@@ -15,7 +15,6 @@ from app.rules import evaluate_contract
 from app.scanner import Scanner, select_alerts, strongest_distinct_tickers, ticker_dedupe_key
 from app.schwab import SchwabClient
 from app.state import AlertDeduper, RollingState
-from app.oauth import callback_code
 from app.pricing import spxw_price_context
 
 
@@ -162,13 +161,6 @@ class ScannerUnitTests(unittest.TestCase):
             self.assertIn("AMD", payload["embeds"][0]["fields"][0]["value"])
             report.mark_sent(now)
             self.assertFalse(report.is_due(now))
-
-    def test_schwab_callback_code_extraction(self):
-        url = "https://127.0.0.1/?code=sample%40code&session=abc"
-        self.assertEqual(callback_code(url), "sample@code")
-
-    def test_schwab_callback_code_missing(self):
-        self.assertEqual(callback_code("https://127.0.0.1/"), "")
 
     def test_volume_oi_calculation(self):
         self.assertEqual(volume_oi_ratio(1000, 500), 2.0)

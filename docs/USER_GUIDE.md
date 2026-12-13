@@ -509,7 +509,7 @@ to the close. Read-only, offline, nothing hosted.
 1. Find the setting in [section 8](#8-settings-reference).
 2. Replay at least a few days with the new value:
    `python -m app.replay DAY --set NAME=VALUE --compare`.
-3. If it helps, put `NAME=VALUE` in `.env` (local) or the Railway variables (hosted).
+3. If it helps, put `NAME=VALUE` in `.env`.
 4. Restart the scanner. Settings are read at startup.
 5. Watch the next scorecards and the Friday calibration card. Change one setting at a time, so
    you know which change did what.
@@ -575,6 +575,13 @@ the quote, not who was right. Use the scorecard and the OI check to judge groups
 **Nothing has posted for a while.** Check #scanner-status: a 🔴 Scan failed notice names the error
 and a ✅ Scans recovered notice follows when it clears. Outside 09:30–16:00 ET nothing posts
 except the scheduled reports.
+
+**#scanner-status says "Schwab token unavailable".** The scanner reads its token from the shared
+helix-schwab-auth broker and never signs in or refreshes on its own. Run
+`schwab-auth broker-check --credentials ~/.schwab-shared/apps/unusual-options-scanner.json`. If it
+says authorization needs attention, run `schwab-auth broker-login` and finish the Schwab sign-in;
+the next scan picks up the new token without a restart. Never run `schwab-auth bootstrap` while the
+broker is running.
 
 **Can I get a card I missed?** Every card is in `data/live/alert_log.jsonl`, and the day's PDF in
 #daily-recap has a table of the day's measured signals.

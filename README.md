@@ -12,7 +12,7 @@ Cards are market data, not trade recommendations.
 | Doc | For |
 |---|---|
 | [User guide](docs/USER_GUIDE.md) | Reading the cards and reports, one requirement at a time |
-| [Signal quality requirements](docs/SIGNAL_REQUIREMENTS.md) | Every requirement (R1–R22), its status and the numbers behind it |
+| [Signal quality requirements](docs/SIGNAL_REQUIREMENTS.md) | Every requirement (R1–R23), its status and the numbers behind it |
 | [Architecture and detailed design](docs/ARCHITECTURE.md) | How the code is built: components, scan pipeline, data, state |
 | [Local setup on macOS](docs/LOCAL_SETUP.md) | Python setup, a bounded mock run and validation commands |
 | [Railway setup](docs/RAILWAY_SETUP.md) | Hosting and first Schwab authorization |
@@ -29,7 +29,7 @@ copied and refactored from the existing Trading Scanner folder into `app/schwab.
 ## What It Does
 
 Status as of PR #34. R1–R16 and R20.1 are live; R19 and R21 are built but off until measured;
-R17, R18 and R20.2–R20.4 are proposed. See the [requirements](docs/SIGNAL_REQUIREMENTS.md).
+R17, R18, R20.2–R20.4 and R23 (a local signal dashboard) are proposed. See the [requirements](docs/SIGNAL_REQUIREMENTS.md).
 
 ### Scanning
 

@@ -493,6 +493,15 @@ R13's once-a-day rule already blocks them. Repeats whose severity went up did ab
 first posts, not better, so they aren't let through. Reopened only if 10 trading days show
 escalations clearly beating first posts.
 
+### R23: Local signal dashboard
+
+**Status:** Proposed. Planned after the Dec 18 reports.
+
+**What it will do for you:** a page on your Mac, rebuilt after each scorecard, with every card of
+the day and its results side by side: search and filter by ticker, severity, channel, DTE and
+trade side, see whether OI opened, and chart results by group and the 0DTE fade from 15 minutes
+to the close. Read-only, offline, nothing hosted.
+
 ---
 
 ## 6. Changing a setting safely

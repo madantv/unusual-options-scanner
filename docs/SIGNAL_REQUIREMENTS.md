@@ -1,6 +1,6 @@
 # Signal Quality Requirements
 
-Status: living document · R1–R16 and R20.1 done, R19 and R21 built (off), R22 resolved, R17–R18 and R20.2–R20.4 proposed · Started 2026-12-10 · Updated 2026-12-12 ·
+Status: living document · R1–R16 and R20.1 done, R19 and R21 built (off), R22 resolved, R17–R18, R20.2–R20.4 and R23 proposed · Started 2026-12-10 · Updated 2026-12-12 ·
 Owner: scanner
 
 How this document is kept: every new requirement gets a section here before its code is written,
@@ -432,6 +432,38 @@ once a day. Scored from each post's own entry price:
   Escalations aren't logged since PR #22 (they're never sent), so that would first need them
   logged as filtered.
 
+### R23 (P2): Local signal dashboard *(proposed)*
+
+Discord is good at the live alert and poor at looking back. A card's results live in the 16:30
+scorecard and the PDF, apart from the card itself, and nothing answers "every NVDA put this week
+that opened new positions" or "how fast does 0DTE fade". Everything needed is already on disk
+(`alert_log.jsonl`, the tapes, the replay output), so this is a reader of existing files, not a
+new system.
+
+- R23.1 A static, read-only HTML page built from `alert_log.jsonl`: one row per card (sent and
+  filtered) with time, contract, severity, channel, trade side, premium, the 15m / 30m / 1h /
+  close / 1d / 5d results, peak, and the R8 `opened` result. Search and filter by ticker,
+  severity, channel, DTE bucket, trade side, route and date; sort by any column.
+- R23.2 Charts from the same rows: results at the close by severity, channel, DTE and trade side;
+  sent against filtered; cards a day and EXTREME share against G1 and G2; the 0DTE fade curve
+  (median return at 15m, 30m, 1h and close), the view R20 needs.
+- R23.3 A replay view: the latest `--compare` results (R15) and the week's calibration
+  suggestions (R16), so R19/R21-style decisions are read side by side.
+- R23.4 Rebuilt automatically after the 16:30 scorecard and on demand with
+  `python -m app.dashboard [DAY]`, written to `data/live/reports/dashboard.html`. A failed build
+  logs a warning and never affects scanning or posting.
+- R23.5 Reuse the existing calculations (`performance_report`, `outcome_report`, `pdf_report`)
+  so the page and the scorecard can't disagree. No server, no login, no database, no network
+  calls when building.
+
+Out of scope: a hosted or shared web app (it would mean syncing data off the Mac, auth and
+uptime, and Schwab's API terms need checking before market data is shown to others), live
+updates during the session (Discord does that), and changing settings from the page.
+
+Build after the Dec 18 reports, so the first version shows a full week and the charts are chosen
+from what week 1 actually shows. Done when the page opens offline, its numbers match that day's
+scorecard, and the scan loop is unaffected by a failed build.
+
 ## 4. Settings summary
 
 | Setting | Req | Default |
@@ -479,6 +511,7 @@ Next:
 5. R20.1 is recording 15- and 30-minute outcomes from Dec 14; days before that have none.
 6. Replay week 1 with `--set UOA_0DTE_IGNORE_VOL_OI=true` (R21.2) and decide; R20.2–R20.4
    after 10 trading days.
+7. R23 (local dashboard) after the Dec 18 reports, so it opens on a full week.
 
 Note: the ticker volume baseline (`rel_volume`) needs 5 complete days of history and started on
 Dec 11, so R14.1's "ticker volume above normal" confirmation first works around Dec 18. Until
@@ -490,3 +523,5 @@ then EXTREME needs two of the other three confirmations, and replays of week 1 r
 - ~~Which earnings calendar source (R10)?~~ Nasdaq's public calendar (R10 notes).
 - ~~Should the follow-up posts (R8) go to the same channel as the original alert?~~ No: they go to
   #follow-ups (R13).
+- Should the signals get a web app? A local, read-only dashboard first (R23); a hosted one only if
+  others need it, and after checking Schwab's API terms on showing market data to others.

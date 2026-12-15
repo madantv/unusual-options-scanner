@@ -41,10 +41,10 @@ class PartTests(unittest.TestCase):
 class LineTests(unittest.TestCase):
     def test_full_line_in_order(self):
         line = context_line(alert(trade_side=TradeSide.BUY, rel_volume=3.4))
-        self.assertEqual(line, "5.0% OTM · Δ +0.32 · AAPL -1.8% today · 🟢 bought at ask (est.) · 3.4× normal")
+        self.assertEqual(line, "5.0% OTM · Δ +0.32 · AAPL -1.8% today · 🟢 bought at ask (est.) · 3.4× normal · 📐 Goldbach FVG 17% $199.53 (+0.23%) · PO3 9")
 
     def test_missing_parts_are_left_out(self):
-        self.assertEqual(context_line(alert(snap(delta=None, prev_close=None))), "5.0% OTM")
+        self.assertEqual(context_line(alert(snap(delta=None, prev_close=None))), "5.0% OTM · 📐 Goldbach FVG 17% $199.53 (+0.23%) · PO3 9")
         self.assertEqual(context_line(alert(snap(spot=None, delta=None))), "")
 
     def test_group_card_and_single_card_show_it(self):

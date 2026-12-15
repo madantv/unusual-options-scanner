@@ -3,6 +3,7 @@
 e.g. "4.2% OTM · Δ +0.32 · IV +3.1 · AAPL -1.8% today · 🟢 bought at ask (est.) · 3.4× normal"
 Each part is left out when its data is missing. For a cluster the line describes its lead contract.
 """
+from . import goldbach
 from .models import Alert, OptionSide, OptionSnapshot, format_strike
 from .trade_side import side_label
 
@@ -60,5 +61,12 @@ def context_line(alert: Alert) -> str:
         side_label(alert.trade_side) or None,
         None if alert.rel_volume is None else rel_volume_label(alert.rel_volume),
         alert.catalyst,
+        goldbach_text(snapshot),
     ]
     return " · ".join(part for part in parts if part)
+
+
+def goldbach_text(snapshot: OptionSnapshot) -> str | None:
+    """R24: the nearest Goldbach level, or None when no dealing range applies to this spot."""
+    pos = goldbach.for_snapshot(snapshot)
+    return None if pos is None else goldbach.label(pos)

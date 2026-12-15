@@ -1,6 +1,6 @@
 # Signal Quality Requirements
 
-Status: living document · R1–R16 and R20.1 done, R19 and R21 built (off), R22 resolved, R17–R18, R20.2–R20.4 and R23 proposed · Started 2026-12-10 · Updated 2026-12-12 ·
+Status: living document · R1–R16, R20.1 and R24 done, R19 and R21 built (off), R22 resolved, R17–R18, R20.2–R20.4 and R23 proposed · Started 2026-12-10 · Updated 2026-12-14 ·
 Owner: scanner
 
 How this document is kept: every new requirement gets a section here before its code is written,
@@ -463,6 +463,26 @@ updates during the session (Discord does that), and changing settings from the p
 Build after the Dec 18 reports, so the first version shows a full week and the charts are chosen
 from what week 1 actually shows. Done when the page opens offline, its numbers match that day's
 scorecard, and the scan loop is unaffected by a failed build.
+
+### R24 (P2): Goldbach level distance *(done: `app/goldbach.py`)*
+
+Some traders mark Goldbach levels (Hopiplaka's "Demystifying ICT"): a Power-of-Three price range
+(3, 9, 27, 81, 243, …) cut at the prime pairs that sum to 100. There is no independent evidence
+they matter, so this is a tag to measure, not a filter or a severity input.
+
+- R24.1 For each card, find the underlying's dealing range: a power-of-3 size, with the range low
+  at the multiple of that size just under spot. The size is the largest power of 3 within 10% of
+  spot (`$6000 -> 243`, `$600 -> 27`, `$180 -> 9`), at least 3; spots under $3 get no tag.
+- R24.2 Levels at 0, 3 (RB), 11 (OB), 17 (FVG), 29 (LV), 41 (BR), 47 (MB), 50 (EQ) and their
+  mirrors 53, 59, 71, 83, 89, 97, 100, as a percentage of the range from its low.
+- R24.3 The card's context line ends with the nearest level and spot's signed distance from it,
+  e.g. `📐 Goldbach RB 3% $493.29 (+1.34%) · PO3 243`. A cluster uses its lead contract's spot.
+- R24.4 The alert log records `goldbach_level`, `goldbach_distance_pct` and `goldbach_range` for
+  every card, sent or filtered, so the outcome reports can check whether cards near a level do
+  better.
+
+Out of scope: Goldbach time, nested Main/Lower/Lowest ranges, and using the levels to score or
+filter alerts until the outcome data shows they help.
 
 ## 4. Settings summary
 

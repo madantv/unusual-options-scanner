@@ -502,6 +502,21 @@ the day and its results side by side: search and filter by ticker, severity, cha
 trade side, see whether OI opened, and chart results by group and the 0DTE fade from 15 minutes
 to the close. Read-only, offline, nothing hosted.
 
+### R24: Goldbach level distance
+
+**Status:** Live. A tag to measure, not a signal: it never changes severity or filters a card.
+
+**What you see:** the Context line ends with the nearest Goldbach level to the stock's price, e.g.
+`📐 Goldbach RB 3% $493.29 (+1.34%) · PO3 243`. Read it as: the dealing range is 243 wide, the
+nearest level is the rejection block at 3% of the range ($493.29), and spot is 1.34% above it.
+The range is the largest power of 3 within 10% of the price, so $6000 uses 243, $600 uses 27 and
+$180 uses 9. Stocks under $3 get no tag. Level names: RB rejection block (3/97), OB order block
+(11/89), FVG fair value gap (17/83), LV liquidity void (29/71), BR breaker (41/59), MB mitigation
+block (47/53), EQ equilibrium (50), Low/High the range edges.
+
+**In the log:** every card records `goldbach_level`, `goldbach_distance_pct` and `goldbach_range`,
+so after a few weeks the outcome reports can show whether cards near a level do any better.
+
 ---
 
 ## 6. Changing a setting safely

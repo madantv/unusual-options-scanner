@@ -4,6 +4,7 @@ import logging
 import os
 from datetime import datetime, time, timedelta
 
+from . import goldbach
 from .config import ticker_group
 from .models import Alert
 
@@ -58,6 +59,7 @@ def alert_record(alert: Alert, route: str, sent_at: datetime) -> dict:
         "option_mark": snap.mark,
         "option_bid": snap.bid,
         "option_ask": snap.ask,
+        **goldbach.log_fields(snap),
         "outcomes": {},
     }
 
